@@ -96,6 +96,8 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
   const [isDragOver, setIsDragOver]     = useState(false);
 
   const available = serverConfig?.availableProviders ?? ["gemini"];
+  const freeOnly = serverConfig?.freeOnly === true;
+  const effectiveModels = freeOnly ? serverConfig.defaultModels : agentModels;
 
   // Re-apply the active pack whenever real provider availability arrives/changes,
   // so the panel always reflects what's actually live instead of stale hardcoded defaults.
@@ -220,7 +222,7 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
       qualityThreshold: threshold,
       customContext,
       expertDomain,
-      agentModels,
+      agentModels: effectiveModels,
       enableSteelman,
       ...(docId ? { docId } : {}),
       ...(repoUrl.trim() ? { repoUrl: repoUrl.trim(), ...(repoToken.trim() ? { repoToken: repoToken.trim() } : {}) } : {}),
@@ -232,26 +234,33 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
   return (
     <div className="think-tank-input">
       {/* Hero */}
-      <div className="hero-section">
-        <h1 className="hero-title">The AI Think Tank</h1>
-        <p className="hero-sub">
-          Six specialized AI agents research, defend, attack, and refine your task through adversarial rounds until they reach the highest quality output.
-        </p>
-        {agentMeta && (
-          <div className="agent-row">
-            {ROLE_ORDER.map((role) => (
-              <div key={role} className="agent-pill">
-                <div className="agent-pill-dot" style={{ background: ROLE_COLORS[role] }} />
-                <span>{agentMeta[role].emoji} {agentMeta[role].name}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      <section className="hero-section" aria-labelledby="hero-heading">
+        <div className="hero-copy">
+          <span className="hero-eyebrow"><span className="hero-eyebrow-dot" /> A WORKSPACE FOR BETTER THINKING</span>
+          <h1 className="hero-title" id="hero-heading">Think further.<br /><span>Decide better.</span></h1>
+          <p className="hero-sub">
+            Give Think Tank a question, draft, or codebase. Its agents challenge the first answer, test the reasoning, and build a stronger result you can review.
+          </p>
+          <a className="hero-cta" href="#task-input" onClick={(event) => { event.preventDefault(); document.getElementById("task-input")?.focus(); }}>Start a new session <span aria-hidden="true">↗</span></a>
+        </div>
+        <div className="hero-process" aria-label="How Think Tank works">
+          <div className="hero-process-head"><span>THE THINK TANK METHOD</span><span className="process-live"><span /> LIVE ROUNDS</span></div>
+          <div className="process-step"><span className="process-number">01</span><div><strong>Explore</strong><p>Gather context and develop an answer.</p></div></div>
+          <div className="process-step"><span className="process-number">02</span><div><strong>Challenge</strong><p>Find weak points and make the strongest countercase.</p></div></div>
+          <div className="process-step"><span className="process-number">03</span><div><strong>Refine</strong><p>Deliver a clearer answer with the full debate attached.</p></div></div>
+        </div>
+      </section>
+
+      <section className="feature-grid" aria-label="What you can do">
+        <a className="feature-card" href="#task-input"><span className="feature-icon">✳</span><strong>Ask anything</strong><span>Research, analysis, strategy, and code.</span><span className="feature-arrow" aria-hidden="true">↗</span></a>
+        <a className="feature-card" href="#document-context"><span className="feature-icon">▤</span><strong>Bring your sources</strong><span>Use a document or article as context.</span><span className="feature-arrow" aria-hidden="true">↗</span></a>
+        <a className="feature-card" href="#repo-context"><span className="feature-icon">⌘</span><strong>Work on a repo</strong><span>Import code and review proposed changes.</span><span className="feature-arrow" aria-hidden="true">↗</span></a>
+      </section>
 
       {/* Main input */}
       <div className="input-card">
         <form onSubmit={handleSubmit}>
+          <div className="input-card-heading"><div><span className="section-eyebrow">NEW SESSION</span><h2>What are we working on?</h2><p>Start with a clear goal. Add sources and tune the process below.</p></div><span className="input-card-symbol" aria-hidden="true">✳</span></div>
           <label className="input-label" htmlFor="task-input">Your task or question</label>
           <textarea
             id="task-input"
@@ -260,10 +269,10 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
             onChange={(e) => setInput(e.target.value)}
             placeholder="Describe what the Think Tank should work on in detail. The more specific, the better the output..."
             rows={5}
-            autoFocus
           />
 
           {/* Preset chips */}
+          <div className="presets-label">Try an example</div>
           <div className="presets-row">
             {PRESETS.map((p) => (
               <button
@@ -278,13 +287,13 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
           </div>
 
           {/* Steelman toggle */}
-          <div className="steelman-toggle-row" style={{ display: "flex", alignItems: "center", gap: 12, margin: "12px 0", padding: "10px 14px", borderRadius: 10, background: enableSteelman ? "rgba(99,102,241,0.08)" : "rgba(255,255,255,0.03)", border: enableSteelman ? "1px solid rgba(99,102,241,0.3)" : "1px solid rgba(255,255,255,0.08)", transition: "all 0.2s" }}>
+          <div className={`steelman-toggle-row ${enableSteelman ? "enabled" : ""}`}>
             <button
               type="button"
               onClick={() => setSteelman(!enableSteelman)}
               style={{
                 position: "relative", width: 44, height: 24, borderRadius: 12, border: "none", cursor: "pointer",
-                background: enableSteelman ? "#6366f1" : "rgba(255,255,255,0.15)", transition: "background 0.2s", flexShrink: 0,
+                background: enableSteelman ? "var(--blue)" : "#bac7d2", transition: "background 0.2s", flexShrink: 0,
               }}
               aria-label="Toggle Steelman agent"
             >
@@ -295,7 +304,7 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
               }} />
             </button>
             <div>
-              <div style={{ fontSize: ".85rem", fontWeight: 600, color: enableSteelman ? "#a5b4fc" : "var(--text2)" }}>
+              <div style={{ fontSize: ".85rem", fontWeight: 600, color: enableSteelman ? "var(--blue)" : "var(--text2)" }}>
                 🛡️ Steelman Agent {enableSteelman ? "— ON" : "— OFF"}
               </div>
               <div style={{ fontSize: ".75rem", color: "var(--text3)", marginTop: 1 }}>
@@ -336,7 +345,7 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
           </div>
 
           {/* Repository import */}
-          <div className="repo-section">
+          <div className="repo-section" id="repo-context">
             <div className="repo-section-header">
               <span className="repo-section-title">📁 Import GitHub Repository</span>
               <span className="repo-section-sub">Feed the codebase to all agents — results can be pushed back as a PR</span>
@@ -474,7 +483,7 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
           </div>
 
           {/* Document upload / URL section */}
-          <div className="repo-section">
+          <div className="repo-section" id="document-context">
             <div className="repo-section-header">
               <span className="repo-section-title">📄 Improve a Document or Article</span>
               <span className="repo-section-sub">Upload a file or paste a URL — agents will debate and refine it</span>
@@ -489,8 +498,8 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
                   onClick={() => { setDocTab(tab); handleClearDoc(); }}
                   style={{
                     padding: "5px 14px", borderRadius: 8, fontSize: ".8rem", fontWeight: 600, cursor: "pointer",
-                    border: docTab === tab ? "1px solid var(--blue)" : "1px solid rgba(255,255,255,0.1)",
-                    background: docTab === tab ? "rgba(59,130,246,0.15)" : "transparent",
+                    border: docTab === tab ? "1px solid var(--blue)" : "1px solid var(--border)",
+                    background: docTab === tab ? "rgba(38,98,123,0.1)" : "transparent",
                     color: docTab === tab ? "var(--blue)" : "var(--text3)",
                   }}
                 >
@@ -517,7 +526,7 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
                 className={`repo-input-row`}
                 style={{
                   flexDirection: "column", gap: 0,
-                  border: isDragOver ? "2px dashed var(--blue)" : "2px dashed rgba(255,255,255,0.12)",
+                  border: isDragOver ? "2px dashed var(--blue)" : "2px dashed var(--border2)",
                   borderRadius: 10, padding: "20px 16px", textAlign: "center", transition: "border 0.2s",
                   background: isDragOver ? "rgba(59,130,246,0.06)" : "transparent", cursor: "pointer",
                 }}
@@ -573,6 +582,7 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
           </div>
 
           {/* Advanced toggle */}
+          {freeOnly && <p className="control-hint">Free-only deployment: all agents use {serverConfig.defaultModels.researcher.modelId}. Model selection is locked.</p>}
           <button
             type="button"
             className={`advanced-toggle ${showAdvanced ? "open" : ""}`}
@@ -588,7 +598,7 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
           {showAdvanced && (
             <div className="advanced-panel">
               {/* Model packs */}
-              <div>
+              {!freeOnly && <div>
                 <div className="control-label" style={{ marginBottom: 10 }}>Model packs</div>
                 <div className="preset-packs">
                   {(Object.entries(PACKS) as [ModelPack, typeof PACKS[ModelPack]][]).map(([key, pack]) => (
@@ -603,7 +613,7 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
                     </button>
                   ))}
                 </div>
-              </div>
+              </div>}
 
               {/* Per-agent config */}
               <div>
@@ -611,7 +621,7 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
                 <div className="agent-config-grid">
                   {agentMeta && ROLE_ORDER.map((role) => {
                     const meta = agentMeta[role];
-                    const current = agentModels[role];
+                    const current = effectiveModels[role];
                     if (!meta || !current) return null;
                     return (
                       <div key={role} className="agent-cfg-card" style={{ borderLeftColor: ROLE_COLORS[role] }}>
@@ -623,6 +633,7 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
                         <select
                           className="agent-cfg-select"
                           value={current.provider}
+                          disabled={freeOnly}
                           onChange={(e) => handleAgentModel(role, "provider", e.target.value)}
                         >
                           {available.map((p) => <option key={p} value={p}>{p}</option>)}
@@ -630,9 +641,10 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
                         <select
                           className="agent-cfg-select"
                           value={current.modelId}
+                          disabled={freeOnly}
                           onChange={(e) => handleAgentModel(role, "modelId", e.target.value)}
                         >
-                          {PROVIDER_MODELS[current.provider]?.map((m) => (
+                          {(freeOnly ? [{ modelId: current.modelId, label: current.modelId }] : PROVIDER_MODELS[current.provider])?.map((m) => (
                             <option key={m.modelId} value={m.modelId}>{m.label}</option>
                           ))}
                         </select>

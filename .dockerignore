@@ -1,0 +1,14 @@
+.git
+node_modules
+dist
+runs
+.env
+.env.*
+*.log
+*.lnk
+.kilo
+.envrc
+.venv
+.github
+*.code-workspace
+vite.config.ts.timestamp-*

@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import type { Provider } from "./types.js";
+import { FREE_MODEL_ID, isFreeOnly } from "./modelPolicy.js";
 
 interface Message {
   role: "system" | "user" | "assistant";
@@ -23,6 +24,10 @@ const MODEL_ALIASES: Record<string, string> = {
 };
 
 function resolveModelId(provider: Provider, modelId: string): string {
+  if (isFreeOnly()) {
+    if (provider !== "openrouter") throw new Error("THINKTANK_FREE_ONLY forbids non-OpenRouter inference");
+    return FREE_MODEL_ID;
+  }
   const resolved = MODEL_ALIASES[`${provider}:${modelId}`] ?? modelId;
   if (resolved !== modelId) {
     console.warn(`[Provider] Remapped ${provider}/${modelId} -> ${provider}/${resolved}`);
@@ -92,7 +97,7 @@ function buildOpenAIClient(provider: Provider): OpenAI {
       baseURL: "https://openrouter.ai/api/v1",
       apiKey: (process.env["OPENROUTER_API_KEY"] || "").trim(),
       defaultHeaders: {
-        "HTTP-Referer": "https://debate.donmatthews.live",
+        "HTTP-Referer": "https://thinktank.donmatthews.live",
         "X-Title": "AI Think Tank",
       },
     });
@@ -103,11 +108,6 @@ function buildOpenAIClient(provider: Provider): OpenAI {
 
 function getHttpStatus(err: unknown): number | undefined {
   return (err as any)?.status ?? (err as any)?.statusCode;
-}
-
-function getErrorDetail(err: unknown): string {
-  const raw = (err as any)?.error?.message ?? (err as any)?.message ?? String(err);
-  return String(raw).replace(/\s+/g, " ").slice(0, 1200);
 }
 
 function is429(err: unknown): boolean {
@@ -151,15 +151,16 @@ async function validateOpenRouterCredential(): Promise<void> {
   try {
     const response = await fetch("https://openrouter.ai/api/v1/key", {
       headers: { Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(10_000),
     });
-    const body = await response.text();
+    await response.body?.cancel();
     if (!response.ok) {
-      console.error(`[OpenRouter] credential validation failed HTTP ${response.status}: ${body.replace(/\s+/g, " ").slice(0, 1200)}`);
+      console.error(`[OpenRouter] credential validation failed HTTP ${response.status}`);
       return;
     }
     console.log("[OpenRouter] credential validation OK");
-  } catch (err) {
-    console.error(`[OpenRouter] credential validation request failed: ${getErrorDetail(err)}`);
+  } catch {
+    console.error("[OpenRouter] credential validation request failed");
   }
 }
 
@@ -172,31 +173,34 @@ async function probeOpenRouterFreeInference(): Promise<void> {
       headers: {
         Authorization: `Bearer ${key}`,
         "Content-Type": "application/json",
-        "HTTP-Referer": "https://debate.donmatthews.live",
+        "HTTP-Referer": "https://thinktank.donmatthews.live",
         "X-Title": "AI Think Tank",
       },
+      signal: AbortSignal.timeout(10_000),
       body: JSON.stringify({
         model: "openrouter/free",
         messages: [{ role: "user", content: "Reply with exactly: OK" }],
         max_tokens: 8,
       }),
     });
-    const body = await response.text();
+    await response.body?.cancel();
     if (response.ok) console.log("[OpenRouter] free inference probe OK");
-    else console.error(`[OpenRouter] free inference probe failed HTTP ${response.status}: ${body.replace(/\s+/g, " ").slice(0, 1200)}`);
-  } catch (err) {
-    console.error(`[OpenRouter] free inference probe request failed: ${getErrorDetail(err)}`);
+    else console.error(`[OpenRouter] free inference probe failed HTTP ${response.status}`);
+  } catch {
+    console.error("[OpenRouter] free inference probe request failed");
   }
 }
 
-void validateOpenRouterCredential().then(() => probeOpenRouterFreeInference());
+if (!isFreeOnly()) {
+  void validateOpenRouterCredential().then(() => probeOpenRouterFreeInference());
+}
 
 export async function callModel(
   provider: Provider,
   modelId: string,
   messages: Message[],
   { retries = 2, baseDelayMs = 500 }: { retries?: number; baseDelayMs?: number } = {}
-): Promise<{ content: string; reasoning?: string }> {
+): Promise<{ content: string; reasoning?: string; modelId: string }> {
   let lastErr: unknown;
   const resolvedModelId = resolveModelId(provider, modelId);
   const safeMessages = compactMessages(messages);
@@ -242,11 +246,11 @@ export async function callModel(
         throw err;
       }
 
-      return { content, reasoning };
+      return { content, ...(reasoning !== undefined ? { reasoning } : {}), modelId: resolvedModelId };
     } catch (err) {
       lastErr = err;
       const status = getHttpStatus(err);
-      console.error(`[Provider] ${provider}/${resolvedModelId} failed${status ? ` HTTP ${status}` : ""}: ${getErrorDetail(err)}`);
+      console.error(`[Provider] ${provider}/${resolvedModelId} failed${status ? ` HTTP ${status}` : err instanceof OpenAI.APIConnectionTimeoutError ? " (timeout)" : " (provider error)"}`);
 
       if (isHardAuthError(err)) {
         const authStatus = status ?? 401;
@@ -263,6 +267,7 @@ export async function callModel(
 }
 
 export function getAvailableProviders(): Provider[] {
+  if (isFreeOnly()) return (process.env["OPENROUTER_API_KEY"] || "").trim() ? ["openrouter"] : [];
   const available: Provider[] = [];
   if ((process.env["GEMINI_API_KEY"] || "").trim()) available.push("gemini");
   if ((process.env["DEEPSEEK_API_KEY"] || "").trim()) available.push("deepseek");
@@ -271,4 +276,17 @@ export function getAvailableProviders(): Provider[] {
   if ((process.env["OPENROUTER_API_KEY"] || "").trim()) available.push("openrouter");
   if ((process.env["COHERE_API_KEY"] || "").trim()) available.push("cohere");
   return available;
+}
+
+const DEFAULT_PROVIDER_MODEL: Record<Provider, string> = {
+  openrouter: "openrouter/free",
+  openai: "gpt-4o-mini",
+  gemini: "gemini-3.1-flash-lite",
+  groq: "openai/gpt-oss-120b",
+  deepseek: "deepseek-chat",
+  cohere: "command-a-plus-05-2026",
+};
+
+export function configuredProviderModels(): Array<{ provider: Provider; modelId: string }> {
+  return getAvailableProviders().map(provider => ({ provider, modelId: DEFAULT_PROVIDER_MODEL[provider] }));
 }

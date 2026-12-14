@@ -9,9 +9,9 @@ interface SessionInfo {
 }
 
 const card: React.CSSProperties = {
-  maxWidth: 380,
-  margin: "12vh auto 0",
-  padding: 28,
+  maxWidth: 430,
+  margin: 0,
+  padding: 32,
   background: "var(--surface)",
   border: "1px solid var(--border)",
   borderRadius: "var(--r-lg)",
@@ -101,7 +101,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         {children}
         <button
           onClick={() => void signOut()}
-          style={{ position: "fixed", right: 12, bottom: 12, zIndex: 50, padding: "6px 12px", fontSize: 12, color: "var(--text2)", background: "var(--surface2)", border: "1px solid var(--border)", borderRadius: "var(--r-sm)", cursor: "pointer" }}
+          className="auth-signout"
         >
           Sign out
         </button>
@@ -109,24 +109,35 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     );
   }
 
-  if (phase === "loading") return <div style={{ ...card, textAlign: "center", color: "var(--text2)" }}>Loading…</div>;
+  if (phase === "loading") return <div className="auth-loading" style={{ ...card, textAlign: "center", color: "var(--text2)" }}>Loading Think Tank…</div>;
 
   if (phase === "error") {
     return (
-      <div style={card}>
+      <div className="auth-loading" style={card}>
         <p style={{ marginBottom: 12 }}>Could not check your session ({message}).</p>
-        <button onClick={() => void check()}>Retry</button>
+        <button className="btn btn-primary" onClick={() => void check()}>Retry</button>
       </div>
     );
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} style={card}>
-      <h1 style={{ fontSize: 20, marginBottom: 6 }}>AI Think Tank</h1>
+    <main className="auth-shell">
+      <section className="auth-copy">
+        <img src="/thinktank-mark.svg" alt="" className="auth-brand-mark" />
+        <span className="hero-eyebrow"><span className="hero-eyebrow-dot" /> THINK TANK</span>
+        <h1>Better answers<br /><span>start with a challenge.</span></h1>
+        <p>Explore an idea from every angle. Bring your own documents or code, watch each round unfold, and keep the result.</p>
+        <div className="auth-benefits"><span>✳ Multi-agent debate</span><span>▤ Your sources, in context</span><span>↗ Reviewable results</span></div>
+      </section>
+      <form className="auth-card" onSubmit={(e) => void submit(e)} style={card}>
+      <span className="section-eyebrow">YOUR WORKSPACE</span>
+      <h2>Welcome back</h2>
       {loginEnabled ? (
         <>
-          <p style={{ color: "var(--text2)", fontSize: 14, marginBottom: 16 }}>Enter the access key to continue.</p>
+          <p style={{ color: "var(--text2)", fontSize: 14, marginBottom: 22 }}>Enter your access key to continue to Think Tank.</p>
+          <label className="auth-label" htmlFor="access-key">Access key</label>
           <input
+            id="access-key"
             type="password"
             autoComplete="current-password"
             autoFocus
@@ -134,9 +145,9 @@ export default function AuthGate({ children }: { children: ReactNode }) {
             onChange={(e) => setKey(e.target.value)}
             placeholder="Access key"
             aria-label="Access key"
-            style={{ width: "100%", padding: "10px 12px", marginBottom: 12, color: "var(--text)", background: "var(--bg2)", border: "1px solid var(--border2)", borderRadius: "var(--r-sm)" }}
+            className="auth-key-input"
           />
-          <button type="submit" disabled={busy || !key} style={{ width: "100%", padding: "10px 12px", cursor: busy || !key ? "not-allowed" : "pointer" }}>
+          <button type="submit" className="auth-submit" disabled={busy || !key}>
             {busy ? "Signing in…" : "Sign in"}
           </button>
         </>
@@ -144,6 +155,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         <p style={{ color: "var(--text2)", fontSize: 14 }}>Browser sign-in is not enabled on this server. Use an API key.</p>
       )}
       {message && <p role="alert" style={{ marginTop: 12, color: "var(--red)", fontSize: 13 }}>{message}</p>}
-    </form>
+      </form>
+    </main>
   );
 }

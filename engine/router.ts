@@ -1,4 +1,5 @@
-import { callModel, getAvailableProviders, isOutOfCredits } from "./providers.js";
+import { callModel, configuredProviderModels, getAvailableProviders, isOutOfCredits } from "./providers.js";
+import { effectiveModel, isFreeOnly } from "./modelPolicy.js";
 import type { Provider, RouterOutput } from "./types.js";
 const ROUTER_SYSTEM_PROMPT = `You are an expert task classifier for an AI Think Tank system.
 Analyze the user's input and classify it into exactly one of three modes:
@@ -65,14 +66,15 @@ export async function routeInput(userInput: string): Promise<RouterOutput> {
     { role: "system" as const, content: ROUTER_SYSTEM_PROMPT },
     { role: "user"   as const, content: `Classify this task:\n\n${userInput}` },
   ];
-  for (const { provider, modelId } of ROUTER_CANDIDATES) {
+  const candidates = isFreeOnly() ? [effectiveModel(ROUTER_CANDIDATES[0]!)] : [...ROUTER_CANDIDATES, ...configuredProviderModels()];
+  for (const { provider, modelId } of candidates) {
     if (!available.has(provider)) continue;
     try {
       const { content } = await callModel(provider, modelId, messages, { retries: 2, baseDelayMs: 500 });
       return parseRouterResponse(content, userInput);
     } catch (err) {
       const status = (err as any)?.status ?? (err as any)?.statusCode;
-      const reason = isOutOfCredits(err) ? "out of credits" : status ?? String(err).slice(0, 60);
+      const reason = isOutOfCredits(err) ? "out of credits" : status ?? "provider or response error";
       console.warn(`[Router] ${provider}/${modelId} failed (${reason}), trying next candidate`);
     }
   }

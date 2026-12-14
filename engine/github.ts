@@ -17,7 +17,7 @@ export interface RepoManifestEntry {
 }
 
 export function parseRepoUrl(url: string): { owner: string; repo: string } | null {
-  const match = url.match(/github\.com\/([^/\s]+)\/([^/\s#?]+?)(?:\.git)?(?:[/#?\s]|$)/);
+  const match = url.match(/github\.com\/([^/\s]+)\/([^/\s#?]+?)(?:\.git)?(?:[/#?\s]|$)/i);
   if (!match) return null;
   return { owner: match[1]!, repo: match[2]! };
 }
