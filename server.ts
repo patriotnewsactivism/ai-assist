@@ -1,5 +1,4 @@
-import * as dotenv from "dotenv";
-dotenv.config();
+import "dotenv/config";
 
 import express from "express";
 import { EventEmitter } from "events";
@@ -31,6 +30,7 @@ import {
 } from "./engine/index.js";
 import type { ThinkTankConfig, SSEEventPayload, AgentRole, Provider } from "./engine/index.js";
 import { authRouter, loadAuthConfig, requireAuth } from "./security/auth.js";
+import { effectiveModel, isFreeOnly } from "./engine/modelPolicy.js";
 import { ConcurrencyGate, SlidingWindowLimiter, clientIp, loadLimits, principalOrIp, rateLimit } from "./security/rateLimit.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -41,8 +41,9 @@ const ANTHROPIC_KEY = (process.env["ANTHROPIC_API_KEY"] || "").trim();
 const DEEPSEEK_KEY  = (process.env["DEEPSEEK_API_KEY"]  || "").trim();
 const OPENAI_KEY    = (process.env["OPENAI_API_KEY"]    || "").trim();
 const GROQ_KEY      = (process.env["GROQ_API_KEY"]      || "").trim();
-if (!GEMINI_KEY && !ANTHROPIC_KEY && !DEEPSEEK_KEY && !OPENAI_KEY && !GROQ_KEY) {
-  console.error("[Server] FATAL: No API keys configured. Set at least GEMINI_API_KEY or DEEPSEEK_API_KEY in your .env file.");
+const OPENROUTER_KEY = (process.env["OPENROUTER_API_KEY"] || "").trim();
+if (!GEMINI_KEY && !ANTHROPIC_KEY && !DEEPSEEK_KEY && !OPENAI_KEY && !GROQ_KEY && !OPENROUTER_KEY) {
+  console.error("[Server] FATAL: No API keys configured. Set at least OPENROUTER_API_KEY, GEMINI_API_KEY or DEEPSEEK_API_KEY.");
   process.exit(1);
 }
 
@@ -175,9 +176,10 @@ app.get("/api/config", (_req, res) => {
     availableProviders: getAvailableProviders(),
     tavilyEnabled: isTavilyEnabled(),
     githubConfigured: isGitHubConfigured(),
-    ttsEnabled: !!(process.env["DEEPGRAM_API_KEY"] || "").trim(),
+    ttsEnabled: !isFreeOnly() && !!(process.env["DEEPGRAM_API_KEY"] || "").trim(),
     agentMeta: AGENT_META,
-    defaultModels: DEFAULT_AGENT_MODELS,
+    freeOnly: isFreeOnly(),
+    defaultModels: Object.fromEntries(Object.entries(DEFAULT_AGENT_MODELS).map(([role, model]) => [role, effectiveModel(model)])),
   });
 });
 
@@ -595,6 +597,7 @@ const AGENT_VOICE_IDS: Record<string, string> = {
 // volume and we already hold a working DEEPGRAM_API_KEY (used for CaseBuddy
 // transcription), so no new secret was needed.
 app.post("/api/tts", async (req, res) => {
+  if (isFreeOnly()) return res.status(403).json({ error: "THINKTANK_FREE_ONLY forbids speech-provider inference" });
   const { text, role } = req.body as { text?: string; role?: string };
   const apiKey = (process.env["DEEPGRAM_API_KEY"] || "").trim();
   if (!apiKey) return res.status(400).json({ error: "Deepgram not configured" });

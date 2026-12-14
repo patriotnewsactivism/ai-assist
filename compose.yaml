@@ -1,0 +1,17 @@
+services:
+  think-tank:
+    build: .
+    image: think-tank:local
+    init: true
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+    ports:
+      - "${THINKTANK_BIND:-127.0.0.1}:${THINKTANK_PORT:-5000}:5000"
+    volumes:
+      - think-tank-runs:/app/runs
+
+volumes:
+  think-tank-runs:

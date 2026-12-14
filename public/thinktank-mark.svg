@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Think Tank</title>
+  <rect width="64" height="64" rx="17" fill="#16324f"/>
+  <path d="M14 17h27a11 11 0 0 1 11 11v7a11 11 0 0 1-11 11H28l-10 7v-9a11 11 0 0 1-4-9v-7a11 11 0 0 1 11-11Z" fill="none" stroke="#f7fbff" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="m25 32 5 5 10-12" fill="none" stroke="#70d5c4" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

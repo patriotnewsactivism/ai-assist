@@ -4,6 +4,7 @@ import LiveDebate from "./components/LiveDebate";
 import FinalResult from "./components/FinalResult";
 import HistoryDrawer, { reconstructStateFromRun } from "./components/HistoryDrawer";
 import "./App.css";
+import "./light-theme.css";
 import type {
   AgentRole,
   AgentTurn,
@@ -245,7 +246,10 @@ export default function App() {
           docId: cfg.docId || undefined,
         }),
       });
-      if (!res.ok) throw new Error(`Server error ${res.status}`);
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({})) as { error?: string };
+        throw new Error(body.error || `Could not start the session (HTTP ${res.status}).`);
+      }
       const data = (await res.json()) as { sessionId: string };
       sessionId = data.sessionId;
       localStorage.setItem("thinktank_active_session", sessionId);
@@ -296,10 +300,10 @@ export default function App() {
   return (
     <div className="app">
       <header className="app-header">
-        <div className="header-logo" onClick={handleReset} style={{ cursor: "pointer" }}>
-          <div className="header-logo-icon">⚡</div>
+        <button className="header-logo" onClick={handleReset} type="button" aria-label="Think Tank home">
+          <img className="header-logo-icon" src="/thinktank-mark.svg" alt="" />
           <span className="header-logo-text">Think Tank</span>
-        </div>
+        </button>
         <div className="header-actions">
           {serverConfig?.tavilyEnabled && (
             <span className="header-tag">🔍 Live Search</span>

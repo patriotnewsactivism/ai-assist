@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import type { Provider } from "./types.js";
+import { FREE_MODEL_ID, isFreeOnly } from "./modelPolicy.js";
 
 interface Message {
   role: "system" | "user" | "assistant";
@@ -23,6 +24,10 @@ const MODEL_ALIASES: Record<string, string> = {
 };
 
 function resolveModelId(provider: Provider, modelId: string): string {
+  if (isFreeOnly()) {
+    if (provider !== "openrouter") throw new Error("THINKTANK_FREE_ONLY forbids non-OpenRouter inference");
+    return FREE_MODEL_ID;
+  }
   const resolved = MODEL_ALIASES[`${provider}:${modelId}`] ?? modelId;
   if (resolved !== modelId) {
     console.warn(`[Provider] Remapped ${provider}/${modelId} -> ${provider}/${resolved}`);
@@ -189,7 +194,9 @@ async function probeOpenRouterFreeInference(): Promise<void> {
   }
 }
 
-void validateOpenRouterCredential().then(() => probeOpenRouterFreeInference());
+if (!isFreeOnly()) {
+  void validateOpenRouterCredential().then(() => probeOpenRouterFreeInference());
+}
 
 export async function callModel(
   provider: Provider,
@@ -263,6 +270,7 @@ export async function callModel(
 }
 
 export function getAvailableProviders(): Provider[] {
+  if (isFreeOnly()) return (process.env["OPENROUTER_API_KEY"] || "").trim() ? ["openrouter"] : [];
   const available: Provider[] = [];
   if ((process.env["GEMINI_API_KEY"] || "").trim()) available.push("gemini");
   if ((process.env["DEEPSEEK_API_KEY"] || "").trim()) available.push("deepseek");

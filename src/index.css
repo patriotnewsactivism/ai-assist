@@ -1,36 +1,37 @@
 *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
 
 :root {
-  --bg:       #060910;
-  --bg2:      #0d1117;
-  --surface:  rgba(22, 27, 36, 0.85);
-  --surface2: rgba(30, 38, 52, 0.9);
-  --border:   rgba(48, 58, 75, 0.7);
-  --border2:  rgba(68, 82, 105, 0.8);
+  --bg:       #f6f8fb;
+  --bg2:      #eef3f7;
+  --surface:  #ffffff;
+  --surface2: #f1f5f8;
+  --border:   #dbe4eb;
+  --border2:  #b9cbd7;
 
-  --text:     #e6edf3;
-  --text2:    #9bacc4;
-  --text3:    #6b7d99;
+  --text:     #18324b;
+  --text1:    #18324b;
+  --text2:    #466079;
+  --text3:    #61768a;
 
-  --blue:     #58a6ff;
-  --purple:   #bc8cff;
-  --green:    #3fb950;
-  --red:      #f85149;
-  --yellow:   #e3b341;
-  --cyan:     #39c5cf;
+  --blue:     #176a82;
+  --purple:   #6d55a2;
+  --green:    #237657;
+  --red:      #b33240;
+  --yellow:   #8f6018;
+  --cyan:     #146d83;
 
-  --grad-main: linear-gradient(135deg, #58a6ff 0%, #bc8cff 100%);
-  --grad-dark: linear-gradient(135deg, #1a237e 0%, #4a148c 100%);
+  --grad-main: linear-gradient(135deg, #164f6e 0%, #207a84 100%);
+  --grad-dark: linear-gradient(135deg, #17364f 0%, #205c69 100%);
 
   --r-sm: 8px;
   --r-md: 12px;
   --r-lg: 16px;
   --r-xl: 24px;
 
-  --shadow-sm: 0 1px 3px rgba(0,0,0,.4);
-  --shadow-md: 0 4px 16px rgba(0,0,0,.5);
-  --shadow-lg: 0 8px 32px rgba(0,0,0,.6);
-  --shadow-glow: 0 0 24px rgba(88,166,255,.15);
+  --shadow-sm: 0 2px 8px rgba(24,50,75,.06);
+  --shadow-md: 0 12px 32px rgba(24,50,75,.08);
+  --shadow-lg: 0 22px 54px rgba(24,50,75,.12);
+  --shadow-glow: 0 0 24px rgba(23,106,130,.12);
 
   --font-mono: "Cascadia Code","Fira Code","Consolas",monospace;
   --ease: cubic-bezier(.4,0,.2,1);
@@ -46,11 +47,10 @@ body {
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   background-image:
-    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(88,166,255,.1) 0%, transparent 60%),
-    radial-gradient(ellipse 60% 40% at 80% 100%, rgba(188,140,255,.08) 0%, transparent 50%),
-    radial-gradient(ellipse 70% 60% at 20% 80%, rgba(57,197,207,.05) 0%, transparent 50%);
+    radial-gradient(ellipse 65% 45% at 8% 0%, rgba(144,211,209,.18) 0%, transparent 70%),
+    radial-gradient(ellipse 50% 40% at 100% 26%, rgba(205,221,241,.28) 0%, transparent 68%);
   background-attachment: fixed;
-  animation: bgBreathing 15s ease-in-out infinite alternate;
+  animation: none;
 }
 
 @keyframes bgBreathing {
@@ -77,7 +77,7 @@ pre { font-family: var(--font-mono); white-space: pre-wrap; word-break: break-wo
 }
 .btn-primary {
   background: var(--grad-main);
-  color: #000;
+  color: #fff;
   box-shadow: 0 2px 12px rgba(88,166,255,.25);
 }
 .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 4px 20px rgba(88,166,255,.35); }

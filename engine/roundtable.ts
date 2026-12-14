@@ -1,4 +1,5 @@
 import { callModel, isOutOfCredits } from "./providers.js";
+import { effectiveModel, isFreeOnly } from "./modelPolicy.js";
 import { webSearch, buildSearchQueries } from "./search.js";
 import { AGENT_META, getSystemPrompt, buildMemoryBlock, extractMemory } from "./agents.js";
 import { parseFilesFromOutput } from "./fileparser.js";
@@ -54,7 +55,7 @@ async function runAgent(
   },
   emit: EmitFn
 ): Promise<AgentTurn> {
-  const { provider, modelId } = config.agentModels[role];
+  const { provider, modelId } = effectiveModel(config.agentModels[role]);
   const { name, emoji } = AGENT_META[role];
 
   // OpenRouter has generous limits — no need to trim context like we did with Groq's 12k TPM
@@ -210,6 +211,8 @@ Output ONLY the JSON verdict.`;
   try {
     callResult = await callModel(provider, modelId, messages);
   } catch (primaryErr) {
+    // The pinned model failing must never open a different fallback route.
+    if (isFreeOnly()) throw primaryErr;
     // Any primary failure (429, 404 decommissioned/unavailable model, 400 bad
     // request, 5xx, etc.) now triggers the fallback chain — not just
     // rate-limits/out-of-credits. A single dead/deprecated model on one

@@ -50,23 +50,35 @@ For local development only you can set `THINKTANK_AUTH=disabled` instead (refuse
 
 ### Development
 
-Start the development server (runs both backend API and frontend):
+Start the backend API:
 
 ```bash
 npm run dev
 ```
 
-Open `http://localhost:5000` in your browser.
+In a second terminal, start Vite with `npx vite`. Open `http://localhost:5173` in your browser. Vite proxies `/api` to the backend on port 5000.
 
 ### Building
 
 Build the frontend for production:
 
 ```bash
-npm run build-frontend
+npm run build
 ```
 
 The server will serve the production build from the `dist/` directory.
+
+### Docker deployment
+
+The Docker image builds the React frontend and runs the API as an unprivileged user. Compose keeps saved debate runs in a named volume.
+
+1. Copy `.env.example` to `.env`. Set at least one AI provider key and either `THINKTANK_ACCESS_KEY` with `THINKTANK_SESSION_SECRET`, or `THINKTANK_API_KEYS`. For browser login, use the access key and session secret.
+2. Run `docker compose up --build -d`.
+3. Open `http://localhost:5000` and check `docker compose ps` for a healthy container.
+
+Compose binds to `127.0.0.1:5000` by default. Set `THINKTANK_BIND` and `THINKTANK_PORT` in your shell or Compose `.env` to change the host binding. For a public domain, put an HTTPS reverse proxy in front of port 5000. The app trusts one proxy hop for client IP based rate limits. Keep one app replica because run state and rate limits are process local.
+
+Update with `docker compose up --build -d`; stop with `docker compose down`. The `think-tank-runs` volume survives both commands. `docker compose down -v` deletes saved runs.
 
 ## How It Works
 

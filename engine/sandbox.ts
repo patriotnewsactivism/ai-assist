@@ -125,6 +125,9 @@ async function runStep(dir: string, cmd: string, args: string[]): Promise<BuildR
 }
 
 export async function runSandbox(files: SandboxFile[]): Promise<SandboxRunResult> {
+  if (process.env["THINKTANK_SANDBOX"] === "disabled") {
+    return { dir: "", builds: [], filesWritten: 0, summary: "Sandbox disabled by THINKTANK_SANDBOX=disabled — files not written and code not executed or validated." };
+  }
   const dir = await mkdtemp(path.join(os.tmpdir(), "think-tank-sandbox-"));
 
   try {

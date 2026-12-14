@@ -94,6 +94,7 @@ export interface RepoFileInfo {
 }
 
 export interface ServerConfig {
+  freeOnly?: boolean;
   availableProviders: Provider[];
   tavilyEnabled: boolean;
   githubConfigured: boolean;
@@ -148,12 +149,12 @@ export const PROVIDER_MODELS: Record<Provider, { modelId: string; label: string 
 };
 
 export const ROLE_COLORS: Record<AgentRole, string> = {
-  researcher: "#3b82f6",
-  steelman: "#6366f1",
-  adversary: "#ef4444",
-  expert: "#8b5cf6",
-  synthesizer: "#10b981",
-  judge: "#f59e0b",
+  researcher: "#176a82",
+  steelman: "#57539b",
+  adversary: "#b33240",
+  expert: "#76528f",
+  synthesizer: "#237657",
+  judge: "#8f6018",
 };
 
 export interface PersistedRunSummary {
