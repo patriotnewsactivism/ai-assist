@@ -169,10 +169,12 @@ export function buildJsonExport(run: ExportableRun): string {
     finishedAt: run.finishedAt,
     status: run.status,
     routing,
+    council: run.events.find(event => event.type === "council")?.data.members,
     rounds: rounds.map(r => ({
       round: r.round,
       agents: r.agents.map(a => ({
         role: a.role,
+        memberId: a.memberId,
         name: a.name,
         provider: a.provider,
         modelId: a.modelId,

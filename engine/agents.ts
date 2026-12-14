@@ -59,7 +59,7 @@ export function buildMemoryBlock(memories: RoundMemory[]): string {
 
     const agentHighlights = rm.agentMemories
       .filter(m => m.openQuestions.length > 0)
-      .map(m => `  ${AGENT_META[m.role]?.emoji ?? "•"} ${AGENT_META[m.role]?.name}: ${m.openQuestions.slice(0, 2).join("; ")}`)
+      .map(m => `  ${AGENT_META[m.role]?.emoji ?? "•"} ${m.memberName ?? AGENT_META[m.role].name}: ${m.openQuestions.slice(0, 2).join("; ")}`)
       .join("\n");
     if (agentHighlights) {
       lines.push("  OPEN QUESTIONS:");

@@ -2,6 +2,14 @@ export type Provider = "deepseek" | "openai" | "anthropic" | "gemini" | "groq" |
 export type Mode = "RESEARCH_MODE" | "DATA_MODE" | "CODE_MODE";
 export type AgentRole = "researcher" | "steelman" | "adversary" | "expert" | "synthesizer" | "judge";
 
+export interface CouncilMember {
+  id: string;
+  role: AgentRole;
+  name: string;
+  emoji: string;
+  focus: string;
+}
+
 export interface SearchResult {
   title: string;
   url: string;
@@ -9,6 +17,8 @@ export interface SearchResult {
 }
 
 export interface AgentMemory {
+  memberId?: string;
+  memberName?: string;
   role: AgentRole;
   round: number;
   keyInsights: string[];
@@ -17,6 +27,7 @@ export interface AgentMemory {
 }
 
 export interface AgentTurn {
+  memberId?: string;
   role: AgentRole;
   name: string;
   emoji: string;
@@ -80,7 +91,8 @@ export type SandboxResultEvent = { round: number } & SandboxRunResult;
 
 export type SSEEventPayload =
   | { type: "routing"; data: RouterOutput }
-  | { type: "agent_thinking"; data: { role: AgentRole; name: string; emoji: string; round: number } }
+  | { type: "council"; data: { members: CouncilMember[] } }
+  | { type: "agent_thinking"; data: { memberId?: string; role: AgentRole; name: string; emoji: string; round: number } }
   | { type: "agent_complete"; data: AgentTurn }
   | { type: "sandbox_result"; data: SandboxResultEvent }
   | { type: "round_complete"; data: RoundResult }
@@ -95,6 +107,8 @@ export interface RepoFileInfo {
 
 export interface ServerConfig {
   freeOnly?: boolean;
+  freeCouncilModels?: string[];
+  adaptiveCouncil?: boolean;
   availableProviders: Provider[];
   tavilyEnabled: boolean;
   githubConfigured: boolean;

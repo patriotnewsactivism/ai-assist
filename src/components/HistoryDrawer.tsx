@@ -30,8 +30,15 @@ export function reconstructStateFromRun(run: PersistedRunDetail): AppState {
         case "routing":
           state.routing = ev.data;
           break;
+        case "council":
+          state.council = ev.data.members;
+          break;
+        case "agent_thinking":
+          if (run.status === "running") state.thinking = ev.data;
+          break;
         case "agent_complete":
           state.turns.push(ev.data);
+          state.thinking = null;
           break;
         case "sandbox_result":
           state.sandboxResults.push(ev.data);

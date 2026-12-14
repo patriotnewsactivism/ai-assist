@@ -11,7 +11,7 @@ npm ci
 cp .env.example .env
 ```
 
-Configure one AI provider key. OpenRouter is sufficient, and `THINKTANK_FREE_ONLY=true` pins every turn and the router to the configured free model and disables paid speech. Set `THINKTANK_ACCESS_KEY` and `THINKTANK_SESSION_SECRET` for browser login, `THINKTANK_API_KEYS` for machine callers, or both. See [.env.example](.env.example) for optional Tavily search, GitHub import and PR creation, speech, and rate limits.
+Configure one AI provider key. OpenRouter is sufficient, and `THINKTANK_FREE_ONLY=true` limits model calls to free OpenRouter models and disables paid speech. Set `THINKTANK_ACCESS_KEY` and `THINKTANK_SESSION_SECRET` for browser login, `THINKTANK_API_KEYS` for machine callers, or both. See [.env.example](.env.example) for optional Tavily search, GitHub import and PR creation, speech, and rate limits.
 
 ### Development
 
@@ -54,7 +54,9 @@ CI runs `npm ci`, the frontend build, TypeScript, automated tests, a production 
 
 ## How a debate works
 
-The router classifies a task as research, data, or code. The researcher, optional steelman, adversary, expert, synthesizer, and judge then contribute in order. The judge can end the debate when quality reaches the requested threshold. Otherwise it stops at the configured round limit. The result includes the synthesis, the turns, and any sources retrieved by the researcher. Configure `TAVILY_API_KEY` to use live search.
+The browser starts an adaptive council. The router classifies the task and selects three complementary specialists from twelve disciplines, including systems architecture, statistics, economics, policy, and user experience. If classification falls back to keywords, the server chooses a roster from the task and mode. Each specialist sees earlier contributions and responds to a specific claim. A challenger tests the council’s strongest positions, the synthesizer weighs the tradeoffs, and the judge records agreement, dissent, and the score. The same roster carries unresolved questions into the next round.
+
+With `THINKTANK_FREE_ONLY=true`, the router and classic sessions still use the pinned free model. The adaptive council rotates through three server-selected free model IDs and stays on that allowlist during fallback. Turn cards report the model that answered. Configure `TAVILY_API_KEY` to give the investigator live search.
 
 ## API Endpoints
 
@@ -83,11 +85,12 @@ Start a new debate session.
 ```json
 {
   "input": "Your task or question",
-  "maxRounds": 4
+  "maxRounds": 4,
+  "council": "adaptive"
 }
 ```
 
-The start call returns a `sessionId`. Subscribe to `GET /api/debate/stream/{sessionId}` for server-sent events. An event ID can be reused as the `Last-Event-ID` request header or `after` query parameter to resume after the last received event.
+API clients can omit `council` for the classic roster. Adaptive streams emit a `council` roster event before the first turn and include a `memberId` on each turn. The start call returns a `sessionId`. Subscribe to `GET /api/debate/stream/{sessionId}` for server-sent events. An event ID can be reused as the `Last-Event-ID` request header or `after` query parameter to resume after the last received event.
 
 | Endpoint | Purpose |
 |---|---|

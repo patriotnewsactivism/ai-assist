@@ -1,5 +1,6 @@
 import { callModel, configuredProviderModels, getAvailableProviders, isOutOfCredits } from "./providers.js";
 import { effectiveModel, isFreeOnly } from "./modelPolicy.js";
+import { specialtyMenu, validSpecialties } from "./council.js";
 import type { Provider, RouterOutput } from "./types.js";
 const ROUTER_SYSTEM_PROMPT = `You are an expert task classifier for an AI Think Tank system.
 Analyze the user's input and classify it into exactly one of three modes:
@@ -48,30 +49,34 @@ const ROUTER_CANDIDATES: Array<{ provider: Provider; modelId: string }> = [
   { provider: "openrouter", modelId: "inclusionai/ling-3.0-flash-vl:free" },
   { provider: "openrouter", modelId: "thinkingmachines/inkling-small:free" },
 ];
-function parseRouterResponse(content: string, userInput: string): RouterOutput {
+function parseRouterResponse(content: string, userInput: string, adaptive: boolean): RouterOutput {
   const jsonMatch = content.match(/\{[\s\S]*\}/);
   if (!jsonMatch) throw new Error("No JSON object found in router response");
   const parsed = JSON.parse(jsonMatch[0]);
   return {
-    mode: parsed.mode ?? "RESEARCH_MODE",
+    mode: parsed.mode === "CODE_MODE" || parsed.mode === "DATA_MODE" ? parsed.mode : "RESEARCH_MODE",
     confidence_score: Number(parsed.confidence_score ?? 85),
     extracted_goal: String(parsed.extracted_goal ?? userInput.slice(0, 150)),
     suggested_domain: String(parsed.suggested_domain ?? "general knowledge"),
     reasoning: String(parsed.reasoning ?? ""),
+    ...(adaptive ? { specialties: validSpecialties(parsed.specialties) } : {}),
   };
 }
-export async function routeInput(userInput: string): Promise<RouterOutput> {
+export async function routeInput(userInput: string, adaptive = false, expertDomain?: string): Promise<RouterOutput> {
   const available = new Set(getAvailableProviders());
+  const specialtyInstruction = adaptive
+    ? `\nAlso include a specialties JSON array with three distinct IDs from this menu. Pick complementary skills that materially affect the user's question.\n${specialtyMenu}`
+    : "";
   const messages = [
-    { role: "system" as const, content: ROUTER_SYSTEM_PROMPT },
-    { role: "user"   as const, content: `Classify this task:\n\n${userInput}` },
+    { role: "system" as const, content: ROUTER_SYSTEM_PROMPT + specialtyInstruction },
+    { role: "user"   as const, content: `Classify this task:\n\n${userInput}${adaptive && expertDomain ? `\n\nRequested expert domain: ${expertDomain}` : ""}` },
   ];
   const candidates = isFreeOnly() ? [effectiveModel(ROUTER_CANDIDATES[0]!)] : [...ROUTER_CANDIDATES, ...configuredProviderModels()];
   for (const { provider, modelId } of candidates) {
     if (!available.has(provider)) continue;
     try {
       const { content } = await callModel(provider, modelId, messages, { retries: 2, baseDelayMs: 500 });
-      return parseRouterResponse(content, userInput);
+      return parseRouterResponse(content, userInput, adaptive);
     } catch (err) {
       const status = (err as any)?.status ?? (err as any)?.statusCode;
       const reason = isOutOfCredits(err) ? "out of credits" : status ?? "provider or response error";
