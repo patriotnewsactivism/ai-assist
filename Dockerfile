@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.14
 FROM node:24-alpine AS build
 WORKDIR /app
 
@@ -12,12 +13,12 @@ FROM node:24-alpine
 ENV NODE_ENV=production PORT=5000
 WORKDIR /app
 
-COPY package.json package-lock.json ./
+COPY --chmod=644 package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
-COPY server.ts ./
-COPY engine ./engine
-COPY security ./security
-COPY --from=build /app/dist ./dist
+COPY --chmod=644 server.ts ./
+COPY --chmod=u=rwX,go=rX engine ./engine
+COPY --chmod=u=rwX,go=rX security ./security
+COPY --from=build --chmod=u=rwX,go=rX /app/dist ./dist
 
 RUN mkdir /app/runs && chown -R node:node /app/runs
 USER node

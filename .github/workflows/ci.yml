@@ -29,15 +29,20 @@ jobs:
         shell: bash
         run: |
           docker build -t think-tank:ci .
-          container=$(docker run --detach --rm -p 127.0.0.1::5000 \
+          container=$(docker run --detach --init --read-only --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            --tmpfs /tmp:rw,noexec,nosuid,size=128m,uid=1000,gid=1000 \
+            -v /app/runs -p 127.0.0.1::5000 \
             -e OPENROUTER_API_KEY=test-only \
             -e THINKTANK_FREE_ONLY=true \
             -e THINKTANK_API_KEYS=ci:think-tank-ci-placeholder-key \
             think-tank:ci)
-          trap 'docker logs "$container"; docker stop "$container"' EXIT
+          trap 'docker logs "$container"; docker rm -f -v "$container" >/dev/null' EXIT
           port=$(docker port "$container" 5000/tcp | cut -d: -f2)
           for attempt in {1..45}; do
-            if [[ $(docker inspect --format '{{.State.Health.Status}}' "$container") == healthy ]]; then
+            read -r running health < <(docker inspect --format '{{.State.Running}} {{.State.Health.Status}}' "$container")
+            if [[ $running != true ]]; then exit 1; fi
+            if [[ $health == healthy ]]; then
               npm run smoke -- "http://127.0.0.1:$port"
               exit 0
             fi
