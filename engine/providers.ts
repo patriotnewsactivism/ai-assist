@@ -1,6 +1,6 @@
 import OpenAI from "openai";
 import type { Provider } from "./types.js";
-import { FREE_MODEL_ID, isFreeOnly } from "./modelPolicy.js";
+import { FREE_COUNCIL_MODELS, FREE_MODEL_ID, isFreeOnly } from "./modelPolicy.js";
 
 interface Message {
   role: "system" | "user" | "assistant";
@@ -23,10 +23,10 @@ const MODEL_ALIASES: Record<string, string> = {
   "cohere:command-a-reasoning-08-2025": "command-a-plus-05-2026",
 };
 
-function resolveModelId(provider: Provider, modelId: string): string {
+function resolveModelId(provider: Provider, modelId: string, council: boolean): string {
   if (isFreeOnly()) {
     if (provider !== "openrouter") throw new Error("THINKTANK_FREE_ONLY forbids non-OpenRouter inference");
-    return FREE_MODEL_ID;
+    return (council && FREE_COUNCIL_MODELS.find(id => id === modelId)) || FREE_MODEL_ID;
   }
   const resolved = MODEL_ALIASES[`${provider}:${modelId}`] ?? modelId;
   if (resolved !== modelId) {
@@ -199,10 +199,10 @@ export async function callModel(
   provider: Provider,
   modelId: string,
   messages: Message[],
-  { retries = 2, baseDelayMs = 500 }: { retries?: number; baseDelayMs?: number } = {}
+  { retries = 2, baseDelayMs = 500, council = false }: { retries?: number; baseDelayMs?: number; council?: boolean } = {}
 ): Promise<{ content: string; reasoning?: string; modelId: string }> {
   let lastErr: unknown;
-  const resolvedModelId = resolveModelId(provider, modelId);
+  const resolvedModelId = resolveModelId(provider, modelId, council);
   const safeMessages = compactMessages(messages);
 
   assertProviderNotCoolingDown(provider);

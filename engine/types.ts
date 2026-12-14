@@ -8,6 +8,14 @@ export interface AgentConfig {
   modelId: string;
 }
 
+export interface CouncilMember {
+  id: string;
+  role: AgentRole;
+  name: string;
+  emoji: string;
+  focus: string;
+}
+
 export interface SearchResult {
   title: string;
   url: string;
@@ -17,6 +25,8 @@ export interface SearchResult {
 // Cross-agent memory: persists insights across ALL rounds so agents build
 // on accumulated knowledge rather than starting fresh each iteration.
 export interface AgentMemory {
+  memberId?: string;
+  memberName?: string;
   role: AgentRole;
   round: number;
   keyInsights: string[];     // bullet points worth carrying forward
@@ -34,6 +44,7 @@ export interface RoundMemory {
 }
 
 export interface AgentTurn {
+  memberId?: string;
   role: AgentRole;
   name: string;
   emoji: string;
@@ -51,6 +62,8 @@ export interface JudgeVerdict {
   score: number;
   feedback: string;
   strengths: string[];
+  consensusPoints?: string[];
+  contestedPoints?: string[];
   weaknesses: string[];
 }
 
@@ -68,6 +81,7 @@ export interface RouterOutput {
   extracted_goal: string;
   suggested_domain: string;
   reasoning: string;         // AI router explains WHY it chose this mode
+  specialties?: string[];
 }
 
 export interface RepoFile {
@@ -82,6 +96,7 @@ export interface ThinkTankConfig {
   customContext?: string;
   qualityThreshold?: number;
   expertDomain?: string;
+  council?: "adaptive";
   enableSteelman?: boolean;  // opt-in steelman agent
 }
 
@@ -103,7 +118,8 @@ export type SandboxResultEvent = SandboxRunResult & { round: number };
 
 export type SSEEventPayload =
   | { type: "routing"; data: RouterOutput }
-  | { type: "agent_thinking"; data: { role: AgentRole; name: string; emoji: string; round: number } }
+  | { type: "council"; data: { members: CouncilMember[] } }
+  | { type: "agent_thinking"; data: { memberId?: string; role: AgentRole; name: string; emoji: string; round: number } }
   | { type: "agent_complete"; data: AgentTurn }
   | { type: "sandbox_result"; data: { round: number } & SandboxRunResult }
   | { type: "round_complete"; data: RoundResult }

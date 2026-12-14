@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import AgentCard from "./AgentCard";
 import JudgeCard from "./JudgeCard";
 import type { AppState, ThinkingAgent } from "../App";
@@ -34,12 +34,12 @@ const MODE_LABELS: Record<string, string> = {
 };
 
 function getAgentStatus(
-  role: AgentRole,
+  memberId: string,
   thinking: ThinkingAgent | null,
-  completedRoles: AgentRole[]
+  completedIds: Set<string>
 ): "pending" | "active" | "complete" {
-  if (thinking?.role === role) return "active";
-  if (completedRoles.includes(role)) return "complete";
+  if ((thinking?.memberId ?? thinking?.role) === memberId) return "active";
+  if (completedIds.has(memberId)) return "complete";
   return "pending";
 }
 
@@ -83,7 +83,7 @@ function SandboxCard({ result }: { result: SandboxResultEvent }) {
 export default function LiveDebate({ state }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const currentRound = state.thinking?.round ?? (state.turns[state.turns.length - 1]?.round ?? 1);
-  const completedRoles = state.turns.filter((t) => t.round === currentRound).map((t) => t.role);
+  const completedIds = new Set(state.turns.filter(turn => turn.round === currentRound).map(turn => turn.memberId ?? turn.role));
   const pipelineRoles = ROLE_ORDER.filter((r) => r !== "steelman" || state.enableSteelman);
   const latestScore = state.rounds[state.rounds.length - 1]?.verdict.score;
 
@@ -96,22 +96,22 @@ export default function LiveDebate({ state }: Props) {
       {/* Sticky pipeline strip */}
       <div className="progress-strip">
         <div className="progress-round-badge">Round {currentRound}</div>
-        <div className="pipeline">
+        {!state.council && !state.assemblingCouncil && <div className="pipeline">
           {pipelineRoles.map((role, i) => {
-            const status = getAgentStatus(role, state.thinking, completedRoles);
+            const status = getAgentStatus(role, state.thinking, completedIds);
             return (
-              <>
-                {i > 0 && <div key={`arr-${role}`} className="pipeline-arrow">›</div>}
+              <Fragment key={role}>
+                {i > 0 && <div className="pipeline-arrow">›</div>}
                 <div key={role} className="pipeline-agent">
                   <div className={`pipeline-icon ${status}`} style={status === "active" ? { borderColor: ROLE_COLORS[role] } : {}}>
                     {status === "complete" ? "✓" : AGENT_EMOJIS[role]}
                   </div>
                   <div className={`pipeline-label ${status}`}>{AGENT_NAMES[role]}</div>
                 </div>
-              </>
+              </Fragment>
             );
           })}
-        </div>
+        </div>}
         {latestScore !== undefined && (
           <div className="progress-score">
             Last: <span>{latestScore}</span>/100
@@ -147,6 +147,25 @@ export default function LiveDebate({ state }: Props) {
         </div>
       )}
 
+      {state.assemblingCouncil && state.status === "running" && <p className="control-hint" role="status">Selecting specialists for this task…</p>}
+      {state.council && (
+        <section className="council-roster" aria-label="Debate council">
+          <h2>Debate council</h2>
+          <ul>
+            {state.council.map(member => {
+              const status = getAgentStatus(member.id, state.thinking, completedIds);
+              return (
+                <li key={member.id} className={`council-member ${status}`} aria-current={status === "active" ? "step" : undefined}>
+                  <span aria-hidden="true">{member.emoji}</span>
+                  <span><strong>{member.name}</strong><small>{member.focus}</small></span>
+                  <span className="council-status">{status === "active" ? "Speaking" : status === "complete" ? "Spoke" : "Waiting"}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
       {/* Agent feed */}
       <div className="debate-feed">
         {state.turns.map((turn, i) => {
@@ -159,7 +178,7 @@ export default function LiveDebate({ state }: Props) {
             : null;
 
           return (
-            <div key={`${turn.round}-${turn.role}`}>
+            <div key={`${turn.round}-${turn.memberId ?? turn.role}`}>
               {isFirstOfRound && (
                 <div className="round-label">Round {turn.round}</div>
               )}
@@ -172,7 +191,7 @@ export default function LiveDebate({ state }: Props) {
           );
         })}
 
-        {state.turns[state.turns.length - 1]?.role === "synthesizer" &&
+        {state.routing?.mode === "CODE_MODE" && state.turns[state.turns.length - 1]?.role === "synthesizer" &&
           !state.sandboxResults.find((s) => s.round === state.turns[state.turns.length - 1]?.round) &&
           state.thinking === null && state.status === "running" && (
           <div className="sandbox-card sandbox-building">
