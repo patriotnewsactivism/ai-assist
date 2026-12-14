@@ -85,4 +85,3 @@ test("free-only router and agent failure cannot expand the fallback chain", asyn
     assert.ok(requests.every(request => request.body.model === FREE_MODEL));
   } finally { responseStatus = 200; }
 });
-

@@ -87,29 +87,15 @@ Start a new debate session.
 }
 ```
 
-**Response:**
-```json
-{
-  "sessionId": "timestamp",
-  "routing": {
-    "mode": "CODE_MODE",
-    "confidence_score": 95,
-    "extracted_goal": "..."
-  },
-  "iterations": [
-    {
-      "iteration": 1,
-      "auditorFeedback": "...",
-      "creatorOutput": "...",
-      "isPerfect": false
-    }
-  ],
-  "finalOutput": "..."
-}
-```
+The start call returns a `sessionId`. Subscribe to `GET /api/debate/stream/{sessionId}` for server-sent events. An event ID can be reused as the `Last-Event-ID` request header or `after` query parameter to resume after the last received event.
 
-### GET /api/debate/:sessionId
-Get the status of an ongoing or completed debate session.
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/debate/runs` | List saved debates |
+| `GET /api/debate/runs/{sessionId}` | Read the saved debate and its current status |
+| `GET /api/debate/runs/{sessionId}/export/pdf` | Download the report as PDF |
+| `GET /api/debate/runs/{sessionId}/export/markdown` | Download the report as Markdown |
+| `DELETE /api/debate/runs/{sessionId}` | Delete a saved debate after it stops running |
 
 ## Examples
 
@@ -125,7 +111,7 @@ Deep research on the latest advances in AI safety and their implications for the
 
 ### Data Synthesis
 ```
-Compare and contrast React, Vue, and Svelte ecosystems with pros/cons for 2024
+Compare three transit options using the attached ridership and operating cost data.
 ```
 
 ## Development Notes
@@ -137,6 +123,3 @@ Compare and contrast React, Vue, and Svelte ecosystems with pros/cons for 2024
 ## License
 
 ISC
-
-
-<!-- build: 1782612718 -->
