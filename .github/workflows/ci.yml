@@ -1,0 +1,46 @@
+name: Think Tank CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify Think Tank
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
+      - name: Build container and verify readiness
+        shell: bash
+        run: |
+          docker build -t think-tank:ci .
+          container=$(docker run --detach --rm -p 127.0.0.1::5000 \
+            -e OPENROUTER_API_KEY=test-only \
+            -e THINKTANK_FREE_ONLY=true \
+            -e THINKTANK_API_KEYS=ci:think-tank-ci-placeholder-key \
+            think-tank:ci)
+          trap 'docker logs "$container"; docker stop "$container"' EXIT
+          port=$(docker port "$container" 5000/tcp | cut -d: -f2)
+          for attempt in {1..45}; do
+            if [[ $(docker inspect --format '{{.State.Health.Status}}' "$container") == healthy ]]; then
+              npm run smoke -- "http://127.0.0.1:$port"
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1

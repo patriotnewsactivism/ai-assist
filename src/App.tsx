@@ -72,6 +72,7 @@ interface TtsItem {
 
 export default function App() {
   const [serverConfig, setServerConfig] = useState<ServerConfig | null>(null);
+  const [configFailed, setConfigFailed] = useState(false);
   const [state, setState] = useState<AppState>(EMPTY_STATE);
   const [voiceOn, setVoiceOn] = useState(true);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -81,7 +82,7 @@ export default function App() {
   const ttsQueueRef = useRef<TtsItem[]>([]);
   const ttsPlayingRef = useRef(false);
   const currentAudioRef = useRef<HTMLAudioElement | null>(null);
-  const sessionDoneRef = useRef(false);
+  const stopStreamRef = useRef<(() => void) | null>(null);
 
   const refreshRunCount = () => {
     fetch("/api/debate/runs")
@@ -99,13 +100,21 @@ export default function App() {
       .catch(() => {});
   };
 
-  useEffect(() => {
+  const loadServerConfig = () => {
+    setConfigFailed(false);
     fetch("/api/config")
-      .then((r) => r.json())
-      .then((cfg: ServerConfig) => setServerConfig(cfg))
-      .catch(console.error);
+      .then((response) => {
+        if (!response.ok) throw new Error("Could not load configuration");
+        return response.json() as Promise<ServerConfig>;
+      })
+      .then(setServerConfig)
+      .catch(() => setConfigFailed(true));
+  };
 
+  useEffect(() => {
+    loadServerConfig();
     refreshRunCount();
+    return () => stopStreamRef.current?.();
   }, []);
 
   const processTtsQueue = () => {
@@ -160,70 +169,72 @@ export default function App() {
     currentAudioRef.current = null;
   };
 
-  const connectToStream = (sessionId: string) => {
+  const connectToStream = (sessionId: string, after = 0) => {
+    stopStreamRef.current?.();
     let retryCount = 0;
-    const MAX_RETRIES = 6;
-    let es: EventSource;
+    let source: EventSource;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      source.close();
+      clearTimeout(timer);
+    };
+    stopStreamRef.current = stop;
 
-    const attachHandlers = (source: EventSource) => {
-      source.onmessage = (e: MessageEvent<string>) => {
+    const connect = () => {
+      source = new EventSource(`/api/debate/stream/${sessionId}?after=${after}`);
+      source.onmessage = (message) => {
+        if (stopStreamRef.current !== stop) return;
         retryCount = 0;
-        const event = JSON.parse(e.data) as SSEEventPayload;
-        setState((prev) => {
+        if (message.lastEventId) after = Number(message.lastEventId);
+        const event = JSON.parse(message.data) as SSEEventPayload;
+        if (event.type === "agent_complete") enqueueTts(event.data.role, event.data.output);
+        if (event.type === "complete" || event.type === "error") {
+          stop();
+          refreshRunCount();
+        }
+        setState((previous) => {
+          const current = { ...previous, error: undefined };
           switch (event.type) {
             case "routing":
-              return { ...prev, routing: event.data };
+              return { ...current, routing: event.data };
             case "agent_thinking":
-              return { ...prev, thinking: event.data };
+              return { ...current, thinking: event.data };
             case "agent_complete":
-              enqueueTts(event.data.role, event.data.output);
-              return { ...prev, thinking: null, turns: [...prev.turns, event.data] };
+              return { ...current, thinking: null, turns: [...current.turns, event.data] };
             case "sandbox_result":
-              return { ...prev, sandboxResults: [...prev.sandboxResults, event.data] };
+              return { ...current, sandboxResults: [...current.sandboxResults, event.data] };
             case "round_complete":
-              return { ...prev, rounds: [...prev.rounds, event.data] };
+              return { ...current, rounds: [...current.rounds, event.data] };
             case "complete":
-              sessionDoneRef.current = true;
-              source.close();
-              refreshRunCount();
-              return { ...prev, status: "complete", thinking: null, finalOutput: event.data.finalOutput, totalRounds: event.data.totalRounds };
+              return { ...current, status: "complete", thinking: null, finalOutput: event.data.finalOutput, totalRounds: event.data.totalRounds };
             case "error":
-              sessionDoneRef.current = true;
-              source.close();
-              refreshRunCount();
-              return { ...prev, status: "error", thinking: null, error: event.data.message };
+              return { ...current, status: "error", thinking: null, error: event.data.message };
             default:
-              return prev;
+              return current;
           }
         });
       };
 
       source.onerror = () => {
-        if (sessionDoneRef.current) return;
         source.close();
-
-        if (retryCount >= MAX_RETRIES) {
-          setState((s) => s.status !== "complete" ? { ...s, status: "error", error: "Connection lost and could not be restored. Progress has been saved to Debate History." } : s);
+        if (stopStreamRef.current !== stop) return;
+        if (retryCount >= 6) {
+          setState((state) => state.status === "running" ? { ...state, status: "error", error: "Connection lost. Open Run History to check for saved progress." } : state);
           return;
         }
-
         retryCount += 1;
         const delayMs = Math.min(1000 * 2 ** (retryCount - 1), 10_000);
-        setState((s) => s.status === "running" ? { ...s, error: `Connection lost — reconnecting (${retryCount}/${MAX_RETRIES})...` } : s);
-        setTimeout(() => {
-          if (sessionDoneRef.current) return;
-          es = new EventSource(`/api/debate/stream/${sessionId}`);
-          attachHandlers(es);
-        }, delayMs);
+        setState((state) => state.status === "running" ? { ...state, error: `Connection lost. Reconnecting (${retryCount}/6)…` } : state);
+        timer = setTimeout(connect, delayMs);
       };
     };
 
-    es = new EventSource(`/api/debate/stream/${sessionId}`);
-    attachHandlers(es);
+    connect();
   };
 
   const handleStart = async (cfg: SessionConfig) => {
-    sessionDoneRef.current = false;
+    stopStreamRef.current?.();
+    stopStreamRef.current = null;
     stopVoice();
     setResumableSession(null);
     setState({ ...EMPTY_STATE, status: "running", enableSteelman: cfg.enableSteelman ?? true, ...(cfg.repoUrl ? { repoUrl: cfg.repoUrl } : {}) });
@@ -267,20 +278,20 @@ export default function App() {
     connectToStream(sessionId);
   };
 
+  const openSavedRun = (detail: PersistedRunDetail) => {
+    stopStreamRef.current?.();
+    stopStreamRef.current = null;
+    stopVoice();
+    setState(reconstructStateFromRun(detail));
+    setResumableSession(null);
+    if (detail.status === "running") connectToStream(detail.sessionId, detail.events.length);
+  };
+
   const handleResumeSavedSession = async (sessionId: string) => {
     try {
       const res = await fetch(`/api/debate/runs/${sessionId}`);
       if (!res.ok) throw new Error("Could not load session");
-      const detail = (await res.json()) as PersistedRunDetail;
-      const reconstructed = reconstructStateFromRun(detail);
-      setState(reconstructed);
-      setResumableSession(null);
-
-      // If still running, reconnect to stream
-      if (detail.status === "running") {
-        sessionDoneRef.current = false;
-        connectToStream(sessionId);
-      }
+      openSavedRun(await res.json() as PersistedRunDetail);
     } catch (err) {
       alert("Failed to restore session");
       localStorage.removeItem("thinktank_active_session");
@@ -289,6 +300,8 @@ export default function App() {
   };
 
   const handleReset = () => {
+    stopStreamRef.current?.();
+    stopStreamRef.current = null;
     stopVoice();
     localStorage.removeItem("thinktank_active_session");
     setResumableSession(null);
@@ -377,7 +390,14 @@ export default function App() {
                 </div>
               </div>
             )}
-            <ThinkTankInput serverConfig={serverConfig} onStart={handleStart} />
+            {serverConfig ? (
+              <ThinkTankInput serverConfig={serverConfig} onStart={handleStart} />
+            ) : configFailed ? (
+              <div className="error-screen" role="alert">
+                <p>Could not load Think Tank settings.</p>
+                <button type="button" className="btn btn-primary" onClick={loadServerConfig}>Retry</button>
+              </div>
+            ) : <p role="status">Loading Think Tank settings…</p>}
           </>
         )}
 
@@ -425,9 +445,6 @@ export default function App() {
             <div className="error-icon">❌</div>
             <h2>Session Error</h2>
             <p>{state.error}</p>
-            <p style={{ color: "var(--text3)", fontSize: ".82rem", marginTop: -16, marginBottom: 24 }}>
-              Make sure the server is running: <code style={{ color: "var(--blue)" }}>npm run dev</code>
-            </p>
             <button className="btn btn-primary" onClick={handleReset}>Try Again</button>
           </div>
         )}
@@ -436,9 +453,7 @@ export default function App() {
       <HistoryDrawer
         isOpen={historyOpen}
         onClose={() => setHistoryOpen(false)}
-        onSelectRun={(loadedState) => {
-          setState(loadedState);
-        }}
+        onSelectRun={openSavedRun}
         currentSessionId={state.sessionId}
       />
     </div>

@@ -7,6 +7,7 @@ export async function webSearch(query: string, maxResults = 5): Promise<SearchRe
   try {
     const response = await fetch("https://api.tavily.com/search", {
       method: "POST",
+      signal: AbortSignal.timeout(8000),
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         api_key: apiKey,
@@ -19,7 +20,8 @@ export async function webSearch(query: string, maxResults = 5): Promise<SearchRe
     });
 
     if (!response.ok) {
-      console.error(`[Search] Tavily ${response.status}: ${await response.text()}`);
+      await response.body?.cancel();
+      console.error(`[Search] Tavily returned HTTP ${response.status}`);
       return [];
     }
 
@@ -28,9 +30,9 @@ export async function webSearch(query: string, maxResults = 5): Promise<SearchRe
       title: String(r.title ?? ""),
       url: String(r.url ?? ""),
       content: String(r.content ?? ""),
-    }));
-  } catch (err) {
-    console.error("[Search] Error:", err);
+    })).filter(result => /^https?:\/\//i.test(result.url));
+  } catch {
+    console.error("[Search] Tavily request failed");
     return [];
   }
 }

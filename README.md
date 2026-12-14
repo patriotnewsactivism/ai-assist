@@ -1,52 +1,17 @@
-# AI Debate Engine
+# Think Tank
 
-A web-based system where two AI agents debate and refine ideas through an adversarial loop until they reach perfection. Built for deep research, code generation, and data synthesis.
+Think Tank is an authenticated workspace for reviewing a question, draft, dataset, or code proposal through a multi-agent debate. It streams each turn, saves the discussion, and exports the final result and debate record.
 
-## Features
+## Getting started
 
-- **Adversarial AI Loop**: Creator and Auditor LLMs challenge each other iteratively
-- **Multi-Mode Classification**: Automatically routes tasks to RESEARCH_MODE, DATA_MODE, or CODE_MODE
-- **Real-time Visualization**: Watch the debate unfold side-by-side with Creator vs. Auditor panels
-- **Web Interface**: Modern React UI with Vite, responsive design
-- **Fast Refinement**: Get better results quicker through iterative self-improvement
-
-## Getting Started
-
-### Prerequisites
-
-- Node.js 18+
-- DeepSeek API key
-
-### Installation
+Use Node.js 22.12+ on the Node 22 release line, or Node.js 24. Docker and the Compose plugin are required for the container path.
 
 ```bash
-npm install
+npm ci
+cp .env.example .env
 ```
 
-### Configuration
-
-Create a `.env` file in the root directory:
-
-```
-# Required — primary AI provider
-GEMINI_API_KEY=your_gemini_key_here
-
-# Optional — add any of these to unlock additional providers
-OPENAI_API_KEY=your_openai_key_here
-ANTHROPIC_API_KEY=your_anthropic_key_here
-DEEPSEEK_API_KEY=your_deepseek_key_here   # only if credits available
-
-# Optional features
-TAVILY_API_KEY=your_tavily_key_here       # enables live web search
-GITHUB_TOKEN=your_github_token_here       # enables repo import + PR push
-
-# Required — authentication (the server refuses to start without them)
-THINKTANK_ACCESS_KEY=at_least_24_random_chars       # browser login
-THINKTANK_SESSION_SECRET=at_least_32_random_chars   # signs the session cookie
-THINKTANK_API_KEYS=apex:at_least_24_random_chars    # machine callers, `id:key`, comma-separated
-```
-
-For local development only you can set `THINKTANK_AUTH=disabled` instead (refused when `NODE_ENV=production`).
+Configure one AI provider key. OpenRouter is sufficient, and `THINKTANK_FREE_ONLY=true` pins every turn and the router to the configured free model and disables paid speech. Set `THINKTANK_ACCESS_KEY` and `THINKTANK_SESSION_SECRET` for browser login, `THINKTANK_API_KEYS` for machine callers, or both. See [.env.example](.env.example) for optional Tavily search, GitHub import and PR creation, speech, and rate limits.
 
 ### Development
 
@@ -70,50 +35,32 @@ The server will serve the production build from the `dist/` directory.
 
 ### Docker deployment
 
-The Docker image builds the React frontend and runs the API as an unprivileged user. Compose keeps saved debate runs in a named volume.
+Run `docker compose up --build -d`, then open `http://localhost:5000`. Use `docker compose ps` and `npm run smoke -- http://localhost:5000` to verify the running service. The container runs as an unprivileged user with a read-only root and an app-owned volume for run history. Code mode can produce proposals. Production does not execute the generated code.
 
-1. Copy `.env.example` to `.env`. Set at least one AI provider key and either `THINKTANK_ACCESS_KEY` with `THINKTANK_SESSION_SECRET`, or `THINKTANK_API_KEYS`. For browser login, use the access key and session secret.
-2. Run `docker compose up --build -d`.
-3. Open `http://localhost:5000` and check `docker compose ps` for a healthy container.
+Compose binds to loopback by default. For a public domain, put one HTTPS reverse proxy in front of the container and set `THINKTANK_TRUST_PROXY=1` only if the proxy replaces forwarded headers and clients cannot reach the app directly. Configure the proxy to stream event responses without buffering. When invoking `npm start` directly, keep the built frontend and the writable run directory with the server.
 
-Compose binds to `127.0.0.1:5000` by default. Set `THINKTANK_BIND` and `THINKTANK_PORT` in your shell or Compose `.env` to change the host binding. For a public domain, put an HTTPS reverse proxy in front of port 5000. The app trusts one proxy hop for client IP based rate limits. Keep one app replica because run state and rate limits are process local.
+Run one replica per storage volume. Rate limits and live debate state are in memory. The authenticated workspace shares its run history across browser and API-key callers. Keep `/app/runs` private and back up the volume. Completed runs and partial progress survive container replacement. In-flight debates are marked interrupted when the new process reads their records.
 
-Update with `docker compose up --build -d`; stop with `docker compose down`. The `think-tank-runs` volume survives both commands. `docker compose down -v` deletes saved runs.
+### Release and rollback
 
-## How It Works
+1. Build the candidate image with a unique tag and run the smoke script against a disposable container and empty volume.
+2. Record the active image ID and keep that image available. Wait for active debates to finish, and preserve the production run volume during replacement.
+3. After replacement, run `npm run smoke -- https://thinktank.donmatthews.live`. Open a browser session and run a one-round debate after a change to providers or streaming. Check application logs for errors.
+4. If readiness or smoke checks fail, redeploy the recorded image on the same run volume and repeat the checks.
 
-### 1. Input Classification (Router)
-You submit a task or question. The router analyzes it and classifies it into one of three modes:
-- **RESEARCH_MODE** 🔍 — Deep research and data synthesis
-- **DATA_MODE** 📊 — Data analysis and structuring
-- **CODE_MODE** 💻 — Code generation and refinement
+`GET /api/healthz` reports process liveness and the local run storage status. `GET /api/readyz` returns 503 until the server, run storage, and production frontend are ready. Neither probe sends AI requests. Request logs carry an `X-Request-ID`, status, route template, and duration. Debate completion entries carry the original request ID and session ID.
 
-### 2. Adversarial Loop
-Two AI personas engage in a debate:
-- **Creator** (The Architect / The Harvester) — Produces or refines the output
-- **Auditor** (The Compiler / The Validator) — Critiques and provides feedback
+CI runs `npm ci`, the frontend build, TypeScript, automated tests, a production dependency audit, and a Docker smoke check. The integration tests cover provider timeout/fallback, source attribution, stream replay, and persistence across restart.
 
-The loop continues until:
-- The Auditor responds with "PERFECT" (quality threshold met)
-- Max iterations reached (default: 4, configurable up to 10)
+## How a debate works
 
-### 3. Result
-View the final refined output and explore the complete debate history showing how the agents challenged and improved each other's work.
-
-## Architecture
-
-- **Backend**: Express.js + TypeScript
-- **Frontend**: React + Vite + TypeScript
-- **AI Engine**: DeepSeek API (via OpenAI SDK)
-- **State Management**: React hooks
-
-See `CLAUDE.md` for detailed technical architecture.
+The router classifies a task as research, data, or code. The researcher, optional steelman, adversary, expert, synthesizer, and judge then contribute in order. The judge can end the debate when quality reaches the requested threshold. Otherwise it stops at the configured round limit. The result includes the synthesis, the turns, and any sources retrieved by the researcher. Configure `TAVILY_API_KEY` to use live search.
 
 ## API Endpoints
 
 ### Authentication and rate limits
 
-Every `/api/*` route requires authentication, except `GET /api/healthz` and `/api/auth/*`.
+Every `/api/*` route requires authentication, except `GET /api/healthz`, `GET /api/readyz`, and `/api/auth/*`.
 
 - **Machine callers:** `Authorization: Bearer <key>` with a key from `THINKTANK_API_KEYS`.
 - **Browser:** the UI shows a login screen; `POST /api/auth/login {"key": "<THINKTANK_ACCESS_KEY>"}` sets a 12-hour `HttpOnly; SameSite=Strict` session cookie (`Secure` in production). `POST /api/auth/logout` clears it; `GET /api/auth/session` reports state.
@@ -127,7 +74,7 @@ Every `/api/*` route requires authentication, except `GET /api/healthz` and `/ap
 | TTS | 120 per 10 min per principal |
 | All other `/api` | 300 per 10 min per principal |
 
-Limits are in-memory per process (the Railway service runs a single replica) and are tunable via `THINKTANK_RL_*` / `THINKTANK_MAX_CONCURRENT_DEBATES`.
+Limits are in-memory per process and are tunable via `THINKTANK_RL_*` / `THINKTANK_MAX_CONCURRENT_DEBATES`.
 
 ### POST /api/debate
 Start a new debate session.
@@ -136,7 +83,7 @@ Start a new debate session.
 ```json
 {
   "input": "Your task or question",
-  "maxIterations": 4
+  "maxRounds": 4
 }
 ```
 
@@ -183,7 +130,6 @@ Compare and contrast React, Vue, and Svelte ecosystems with pros/cons for 2024
 
 ## Development Notes
 
-- The engine uses stateless Creator contexts (fresh each iteration) and stateful Auditor history
 - Personas adapt based on detected mode (CODE_MODE uses compiler/security focus; others use research focus)
 - CSS imports in React components are handled by Vite
 - TypeScript is strict (`strict: true`) with index access and optional property checking
@@ -192,6 +138,5 @@ Compare and contrast React, Vue, and Svelte ecosystems with pros/cons for 2024
 
 ISC
 
-<!-- redeploy trigger -->
 
 <!-- build: 1782612718 -->

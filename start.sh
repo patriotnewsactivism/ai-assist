@@ -1,5 +1,5 @@
 #!/bin/sh
-echo "=== Building frontend ==="
-npx vite build
-echo "=== Starting server ==="
-npx tsx server.ts
+set -eu
+npm run build
+export NODE_ENV=production
+exec ./node_modules/.bin/tsx server.ts

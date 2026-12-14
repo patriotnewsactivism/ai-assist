@@ -5,7 +5,7 @@ import type { AppState } from "../App";
 interface HistoryDrawerProps {
   isOpen: boolean;
   onClose: () => void;
-  onSelectRun: (state: AppState) => void;
+  onSelectRun: (run: PersistedRunDetail) => void;
   currentSessionId?: string | undefined;
 }
 
@@ -61,6 +61,7 @@ export function reconstructStateFromRun(run: PersistedRunDetail): AppState {
 
 export default function HistoryDrawer({ isOpen, onClose, onSelectRun, currentSessionId }: HistoryDrawerProps) {
   const [runs, setRuns] = useState<PersistedRunSummary[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState<"all" | "complete" | "error">("all");
@@ -68,13 +69,15 @@ export default function HistoryDrawer({ isOpen, onClose, onSelectRun, currentSes
 
   const fetchRuns = async () => {
     setLoading(true);
+    setLoadFailed(false);
     try {
       const res = await fetch("/api/debate/runs");
+      if (!res.ok) throw new Error("Could not load saved sessions");
       if (!res.ok) throw new Error("Failed to load runs");
       const data = (await res.json()) as { runs: PersistedRunSummary[] };
       setRuns(data.runs || []);
-    } catch (err) {
-      console.warn("[HistoryDrawer] fetch runs failed:", err);
+    } catch {
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -92,8 +95,7 @@ export default function HistoryDrawer({ isOpen, onClose, onSelectRun, currentSes
       const res = await fetch(`/api/debate/runs/${sessionId}`);
       if (!res.ok) throw new Error(`Failed to load run ${sessionId}`);
       const detail = (await res.json()) as PersistedRunDetail;
-      const reconstructed = reconstructStateFromRun(detail);
-      onSelectRun(reconstructed);
+      onSelectRun(detail);
       onClose();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed to load run details");
@@ -173,7 +175,14 @@ export default function HistoryDrawer({ isOpen, onClose, onSelectRun, currentSes
             </div>
           )}
 
-          {!loading && filteredRuns.length === 0 && (
+          {loadFailed && (
+            <div className="drawer-empty-state" role="alert">
+              <p>Could not load saved sessions.</p>
+              <button type="button" className="btn btn-secondary" onClick={() => void fetchRuns()}>Retry</button>
+            </div>
+          )}
+
+          {!loading && !loadFailed && filteredRuns.length === 0 && (
             <div className="drawer-empty-state">
               <span style={{ fontSize: "2rem", display: "block", marginBottom: 8 }}>📭</span>
               <p>No saved sessions found</p>
@@ -217,6 +226,11 @@ export default function HistoryDrawer({ isOpen, onClose, onSelectRun, currentSes
                   <div className="run-card-actions">
                     <button
                       className="btn-link"
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void handleOpenRun(run.sessionId);
+                      }}
                       disabled={loadingId === run.sessionId}
                     >
                       {loadingId === run.sessionId ? "Loading..." : "Open Session →"}

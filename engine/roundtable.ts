@@ -1,4 +1,4 @@
-import { callModel, isOutOfCredits } from "./providers.js";
+import { callModel, configuredProviderModels, isOutOfCredits } from "./providers.js";
 import { effectiveModel, isFreeOnly } from "./modelPolicy.js";
 import { webSearch, buildSearchQueries } from "./search.js";
 import { AGENT_META, getSystemPrompt, buildMemoryBlock, extractMemory } from "./agents.js";
@@ -104,7 +104,7 @@ PREVIOUS JUDGE WEAKNESSES TO ADDRESS:
 ${context.previousWeaknesses.length > 0 ? context.previousWeaknesses.join("\n") : "[None]"}
 ${searchContext}${memoryBlock}
 
-Provide your research findings.`;
+Cite retrieved evidence using its numbered source. Identify claims that the sources do not substantiate.`;
 
   } else if (role === "steelman") {
     userContent = `GOAL: ${routing.extracted_goal}
@@ -174,7 +174,7 @@ EXPERT ANALYSIS (all must be integrated):
 ${context.expertOutput}
 ${memoryBlock}
 
-Produce the complete, refined output now.`;
+Produce the complete, refined output. When using retrieved evidence, retain the researcher's source numbers and URLs.`;
 
   } else if (role === "judge") {
     const scoreHistory = context.scores.length > 0
@@ -198,16 +198,17 @@ Output ONLY the JSON verdict.`;
 
   // Fallback chain: all OpenRouter free reasoning models so if one is busy/overloaded,
   // another can step in. All use the same OPENROUTER_API_KEY.
-  const AGENT_FALLBACKS: Array<{ provider: import("./types.js").Provider; modelId: string; envKey: string }> = [
-    { provider: "openrouter", modelId: "nex-agi/nex-n2.5-mini:free",                envKey: "OPENROUTER_API_KEY" },
-    { provider: "openrouter", modelId: "inclusionai/ling-3.0-flash-vl:free",        envKey: "OPENROUTER_API_KEY" },
-    { provider: "openrouter", modelId: "nvidia/nemotron-3-ultra-550b-a55b:free",    envKey: "OPENROUTER_API_KEY" },
-    { provider: "openrouter", modelId: "thinkingmachines/inkling-small:free",       envKey: "OPENROUTER_API_KEY" },
-    { provider: "openrouter", modelId: "nex-agi/nex-n2.5-pro:free",                 envKey: "OPENROUTER_API_KEY" },
-    { provider: "openrouter", modelId: "thinkingmachines/inkling:free",             envKey: "OPENROUTER_API_KEY" },
+  const openRouterFallbacks: Array<{ provider: import("./types.js").Provider; modelId: string }> = [
+    { provider: "openrouter", modelId: "nex-agi/nex-n2.5-mini:free" },
+    { provider: "openrouter", modelId: "inclusionai/ling-3.0-flash-vl:free" },
+    { provider: "openrouter", modelId: "nvidia/nemotron-3-ultra-550b-a55b:free" },
+    { provider: "openrouter", modelId: "thinkingmachines/inkling-small:free" },
+    { provider: "openrouter", modelId: "nex-agi/nex-n2.5-pro:free" },
+    { provider: "openrouter", modelId: "thinkingmachines/inkling:free" },
   ];
 
-  let callResult: { content: string; reasoning?: string };
+  let usedProvider = provider;
+  let callResult: Awaited<ReturnType<typeof callModel>>;
   try {
     callResult = await callModel(provider, modelId, messages);
   } catch (primaryErr) {
@@ -224,22 +225,27 @@ Output ONLY the JSON verdict.`;
       ? "out of credits"
       : status
         ? `HTTP ${status}`
-        : String((primaryErr as any)?.message ?? primaryErr).slice(0, 200);
+        : "provider error";
 
     console.warn(`[Agent:${role}] Primary ${provider}/${modelId} failed (${reason}) — trying fallback chain`);
     emit({ type: "agent_thinking", data: { role, name, emoji, round } });
 
     let lastFallbackErr: unknown = primaryErr;
     callResult = await (async () => {
-      for (const fb of AGENT_FALLBACKS) {
+      const configured = configuredProviderModels();
+      const fallbacks = configured.some(model => model.provider === "openrouter")
+        ? [...openRouterFallbacks, ...configured]
+        : configured;
+      for (const fb of fallbacks) {
         if (fb.provider === provider && fb.modelId === modelId) continue; // skip primary
-        if (!(process.env[fb.envKey] || "").trim()) continue;             // skip unconfigured
         try {
           console.warn(`[Agent:${role}] Trying ${fb.provider}/${fb.modelId}`);
-          return await callModel(fb.provider, fb.modelId, messages);
+          const result = await callModel(fb.provider, fb.modelId, messages);
+          usedProvider = fb.provider;
+          return result;
         } catch (fbErr) {
           lastFallbackErr = fbErr;
-          console.warn(`[Agent:${role}] ${fb.provider}/${fb.modelId} also failed:`, (fbErr as any)?.status ?? fbErr);
+          console.warn(`[Agent:${role}] ${fb.provider}/${fb.modelId} also failed:`, (fbErr as any)?.status ?? "provider error");
         }
       }
       // Every fallback exhausted too — this is the only case that should
@@ -248,7 +254,7 @@ Output ONLY the JSON verdict.`;
     })();
   }
 
-  const { content: rawContent, reasoning } = callResult;
+  const { content: rawContent, reasoning, modelId: resolvedModelId } = callResult;
   // Plain-text output only — no markdown symbols in what agents produce (headers,
   // bold/italic asterisks, bullet dashes, code fences, link syntax all stripped).
   // Judge output stays untouched since it must remain parseable JSON.
@@ -261,8 +267,8 @@ Output ONLY the JSON verdict.`;
     role,
     name,
     emoji,
-    provider,
-    modelId,
+    provider: usedProvider,
+    modelId: resolvedModelId,
     output: content,
     round,
     memory,

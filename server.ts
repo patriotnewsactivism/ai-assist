@@ -2,6 +2,7 @@ import "dotenv/config";
 
 import express from "express";
 import { EventEmitter } from "events";
+import { randomUUID } from "node:crypto";
 import path from "path";
 import fs from "fs";
 import { fileURLToPath } from "url";
@@ -10,7 +11,6 @@ import {
   routeInput,
   runRoundtable,
   DEFAULT_AGENT_MODELS,
-  FALLBACK_AGENT_MODELS,
   getAvailableProviders,
   isTavilyEnabled,
   isGitHubConfigured,
@@ -31,24 +31,38 @@ import {
 import type { ThinkTankConfig, SSEEventPayload, AgentRole, Provider } from "./engine/index.js";
 import { authRouter, loadAuthConfig, requireAuth } from "./security/auth.js";
 import { effectiveModel, isFreeOnly } from "./engine/modelPolicy.js";
+import { configuredProviderModels } from "./engine/providers.js";
 import { ConcurrencyGate, SlidingWindowLimiter, clientIp, loadLimits, principalOrIp, rateLimit } from "./security/rateLimit.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// Validate at startup — fail fast with a clear message rather than a cryptic auth error on first request
-const GEMINI_KEY    = (process.env["GEMINI_API_KEY"]   || "").trim();
-const ANTHROPIC_KEY = (process.env["ANTHROPIC_API_KEY"] || "").trim();
-const DEEPSEEK_KEY  = (process.env["DEEPSEEK_API_KEY"]  || "").trim();
-const OPENAI_KEY    = (process.env["OPENAI_API_KEY"]    || "").trim();
-const GROQ_KEY      = (process.env["GROQ_API_KEY"]      || "").trim();
-const OPENROUTER_KEY = (process.env["OPENROUTER_API_KEY"] || "").trim();
-if (!GEMINI_KEY && !ANTHROPIC_KEY && !DEEPSEEK_KEY && !OPENAI_KEY && !GROQ_KEY && !OPENROUTER_KEY) {
-  console.error("[Server] FATAL: No API keys configured. Set at least OPENROUTER_API_KEY, GEMINI_API_KEY or DEEPSEEK_API_KEY.");
+if (getAvailableProviders().length === 0) {
+  console.error("[Server] FATAL: No usable AI provider key configured. Free-only mode requires OPENROUTER_API_KEY.");
   process.exit(1);
 }
 
 const app = express();
-const PORT = process.env["PORT"] || 5000;
+const PORT = Number(process.env["PORT"] || 5000);
+const instanceId = randomUUID();
+const DIST_DIR = path.join(__dirname, "dist");
+const RUNS_DIR = path.resolve(process.env["THINKTANK_RUNS_DIR"] || path.join(__dirname, "runs"));
+fs.mkdirSync(RUNS_DIR, { recursive: true, mode: 0o700 });
+let listening = false;
+
+app.use((req, res, next) => {
+  const requestId = randomUUID();
+  const started = performance.now();
+  res.locals.requestId = requestId;
+  res.setHeader("X-Request-ID", requestId);
+  res.once("close", () => {
+    console.log(JSON.stringify({
+      event: "http_request", instanceId, requestId, method: req.method,
+      route: req.route?.path ?? null, status: res.writableFinished ? res.statusCode : null,
+      durationMs: Math.round(performance.now() - started),
+    }));
+  });
+  next();
+});
 
 // ── Security: auth + rate limiting ──────────────────────────────────────────
 // Everything under /api is authenticated and rate limited BEFORE the 50 MB body parsers
@@ -65,8 +79,8 @@ try {
 }
 if (AUTH.disabled) console.warn("[Server] WARNING: THINKTANK_AUTH=disabled — all /api routes are unauthenticated (dev only)");
 
-// Railway terminates TLS at one proxy hop; without this every client shares the proxy's IP.
-app.set("trust proxy", 1);
+// Enable only behind a single TLS proxy that replaces forwarded headers.
+app.set("trust proxy", process.env["THINKTANK_TRUST_PROXY"] === "1" ? 1 : false);
 
 const TEN_MIN = 10 * 60_000;
 const preAuthLimiter  = new SlidingWindowLimiter({ windowMs: TEN_MIN, max: LIMITS.preAuthPer10Min });
@@ -77,8 +91,29 @@ const debateLimiter   = new SlidingWindowLimiter({ windowMs: 60 * 60_000, max: L
 const loginFailures   = new SlidingWindowLimiter({ windowMs: 15 * 60_000, max: LIMITS.loginFailures });
 const debateGate      = new ConcurrencyGate(LIMITS.maxConcurrentDebates);
 
-// Unauthenticated liveness probe (Railway healthcheck). Reveals nothing about configuration.
-app.get("/api/healthz", (_req, res) => { res.json({ ok: true }); });
+// Keep public probe output limited to status. Provider reachability is checked by the smoke run.
+function canAccess(filename: string, mode: number): boolean {
+  try {
+    fs.accessSync(filename, mode);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const hasRunStorage = () => canAccess(RUNS_DIR, fs.constants.R_OK | fs.constants.W_OK | fs.constants.X_OK);
+app.get("/api/healthz", (_req, res) => {
+  res.set("Cache-Control", "no-store").json({ ok: true, checks: { runStorage: hasRunStorage() } });
+});
+app.get("/api/readyz", (_req, res) => {
+  const checks = {
+    listening,
+    runStorage: hasRunStorage(),
+    frontend: process.env.NODE_ENV !== "production" || canAccess(path.join(DIST_DIR, "index.html"), fs.constants.R_OK),
+  };
+  const ok = Object.values(checks).every(Boolean);
+  res.set("Cache-Control", "no-store").status(ok ? 200 : 503).json({ ok, checks });
+});
 
 app.use("/api", rateLimit(preAuthLimiter, (req) => `ip:${clientIp(req)}`));
 app.use("/api/auth", authRouter(AUTH, loginFailures));
@@ -91,18 +126,15 @@ app.post("/api/debate", rateLimit(debateLimiter, principalOrIp));
 
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
-app.use(express.static(path.join(__dirname, "dist")));
+app.use(express.static(DIST_DIR));
 
 // Per-session event emitters for SSE
-const sessionEmitters = new Map<string, EventEmitter>();
-const sessionResults  = new Map<string, { finalOutput: string; error?: string }>();
+const liveSessions = new Map<string, { emitter: EventEmitter; run: PersistedRun }>();
 
 // In-memory document store — keyed by docId, cleaned up after use
 const uploadedDocs = new Map<string, string>();
 
 // --- Run persistence (survives process restarts, powers history/export) ---
-const RUNS_DIR = path.join(__dirname, "runs");
-try { fs.mkdirSync(RUNS_DIR, { recursive: true }); } catch { /* already exists */ }
 
 interface PersistedRun {
   sessionId: string;
@@ -122,18 +154,37 @@ function runFilePath(sessionId: string) {
   return path.join(RUNS_DIR, `${sessionId}.json`);
 }
 
-function saveRun(run: PersistedRun) {
+function saveRun(run: PersistedRun): boolean {
+  const filename = runFilePath(run.sessionId);
+  const temporary = `${filename}.tmp`;
   try {
-    fs.writeFileSync(runFilePath(run.sessionId), JSON.stringify(run));
-  } catch (err) {
-    console.warn("[Runs] Failed to persist run", run.sessionId, err);
+    fs.writeFileSync(temporary, JSON.stringify(run), { mode: 0o600 });
+    fs.renameSync(temporary, filename);
+    return true;
+  } catch {
+    console.warn(JSON.stringify({ event: "run_storage_failed", sessionId: run.sessionId }));
+    return false;
   }
+}
+
+for (const parameter of ["id", "sessionId"]) {
+  app.param(parameter, (_req, res, next, id: string) => {
+    if (!/^(?:[0-9]{1,20}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.test(id)) {
+      res.status(404).json({ error: "Run not found" });
+      return;
+    }
+    next();
+  });
 }
 
 function loadRun(sessionId: string): PersistedRun | null {
   try {
     const raw = fs.readFileSync(runFilePath(sessionId), "utf8");
-    return JSON.parse(raw) as PersistedRun;
+    const run = JSON.parse(raw) as PersistedRun;
+    if (run.status === "running" && !liveSessions.has(sessionId)) {
+      return { ...run, status: "error", error: "Server restarted before this debate finished. Partial progress is in Run History." };
+    }
+    return run;
   } catch {
     return null;
   }
@@ -144,7 +195,8 @@ function listRuns(): Array<{ sessionId: string; input: string; mode?: string; st
     const files = fs.readdirSync(RUNS_DIR).filter((f) => f.endsWith(".json"));
     const runs = files.map((f) => {
       try {
-        const run = JSON.parse(fs.readFileSync(path.join(RUNS_DIR, f), "utf8")) as PersistedRun;
+        const run = loadRun(f.slice(0, -5));
+        if (!run) return null;
         return {
           sessionId: run.sessionId,
           input: run.input.slice(0, 200),
@@ -170,6 +222,15 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
 });
 
+function defaultAgentModels(): typeof DEFAULT_AGENT_MODELS {
+  const configured = configuredProviderModels();
+  const first = configured[0]!;
+  const openRouterConfigured = configured.some(model => model.provider === "openrouter");
+  return Object.fromEntries(Object.entries(DEFAULT_AGENT_MODELS).map(([role, model]) => [
+    role, effectiveModel(openRouterConfigured ? model : first),
+  ])) as typeof DEFAULT_AGENT_MODELS;
+}
+
 // GET /api/config
 app.get("/api/config", (_req, res) => {
   res.json({
@@ -179,7 +240,7 @@ app.get("/api/config", (_req, res) => {
     ttsEnabled: !isFreeOnly() && !!(process.env["DEEPGRAM_API_KEY"] || "").trim(),
     agentMeta: AGENT_META,
     freeOnly: isFreeOnly(),
-    defaultModels: Object.fromEntries(Object.entries(DEFAULT_AGENT_MODELS).map(([role, model]) => [role, effectiveModel(model)])),
+    defaultModels: defaultAgentModels(),
   });
 });
 
@@ -268,11 +329,11 @@ app.post("/api/documents/upload", (req, res, next) => {
     combined = combined.slice(0, MAX_TOTAL) + "\n\n[...truncated]";
   }
 
-  const docId = `doc_${Date.now()}`;
+  const docId = `doc_${randomUUID()}`;
   uploadedDocs.set(docId, combined);
 
   // Auto-clean after 30 minutes in case the session never starts
-  setTimeout(() => uploadedDocs.delete(docId), 30 * 60 * 1000);
+  setTimeout(() => uploadedDocs.delete(docId), 30 * 60 * 1000).unref();
 
   res.json({ docId, files: meta, totalChars: combined.length });
 });
@@ -280,13 +341,13 @@ app.post("/api/documents/upload", (req, res, next) => {
 // POST /api/documents/fetch-url — fetch and extract a URL
 app.post("/api/documents/fetch-url", async (req, res) => {
   const { url } = req.body as { url?: string };
-  if (!url?.trim()) return res.status(400).json({ error: "url is required" });
+  if (typeof url !== "string" || !url.trim()) return res.status(400).json({ error: "url is required" });
 
   try {
     const { text, title, contentType } = await fetchUrl(url.trim());
-    const docId = `doc_${Date.now()}`;
+    const docId = `doc_${randomUUID()}`;
     uploadedDocs.set(docId, text);
-    setTimeout(() => uploadedDocs.delete(docId), 30 * 60 * 1000);
+    setTimeout(() => uploadedDocs.delete(docId), 30 * 60 * 1000).unref();
     res.json({ docId, title, url: url.trim(), contentType, totalChars: text.length });
   } catch (err) {
     res.status(422).json({ error: err instanceof Error ? err.message : "Failed to fetch URL" });
@@ -295,6 +356,9 @@ app.post("/api/documents/fetch-url", async (req, res) => {
 
 // POST /api/debate — start a think tank session
 app.post("/api/debate", (req, res) => {
+  if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+    return res.status(400).json({ error: "A debate configuration is required" });
+  }
   const {
     input, maxRounds = 3, agentModels, customContext,
     qualityThreshold, expertDomain, repoUrl, repoToken,
@@ -313,7 +377,8 @@ app.post("/api/debate", (req, res) => {
     mode?: "debate" | "article_polish";
   };
 
-  if (!input?.trim()) return res.status(400).json({ error: "Input is required" });
+  if (typeof input !== "string" || !input.trim()) return res.status(400).json({ error: "Input is required" });
+  if (!Number.isInteger(maxRounds)) return res.status(400).json({ error: "Rounds must be a whole number" });
 
   // Server-wide cap on simultaneous debates: each one fans out to several paid LLM calls.
   const releaseSlot = debateGate.tryAcquire();
@@ -322,10 +387,9 @@ app.post("/api/debate", (req, res) => {
     return res.status(429).json({ error: "Too many debates running; try again shortly", retryAfterSec: 30 });
   }
 
-  const sessionId = Date.now().toString();
+  const sessionId = randomUUID();
   const emitter = new EventEmitter();
   emitter.setMaxListeners(20);
-  sessionEmitters.set(sessionId, emitter);
 
   const run: PersistedRun = {
     sessionId,
@@ -336,12 +400,20 @@ app.post("/api/debate", (req, res) => {
     events: [],
     finalOutput: "",
   };
-  saveRun(run);
+  if (!saveRun(run)) {
+    releaseSlot();
+    return res.status(503).json({ error: "Run History is unavailable. Try again shortly." });
+  }
+  const requestId = res.locals.requestId;
+  liveSessions.set(sessionId, { emitter, run });
 
   const emitAndPersist = (event: SSEEventPayload) => {
-    emitter.emit("event", event);
     run.events.push(event);
-    saveRun(run);
+    if (!saveRun(run)) {
+      run.events.pop();
+      throw new Error("Could not save debate progress");
+    }
+    emitter.emit("event", event, run.events.length);
   };
 
   (async () => {
@@ -378,11 +450,7 @@ app.post("/api/debate", (req, res) => {
       const config: ThinkTankConfig = {
         input: input.trim(),
         maxRounds: Math.min(Math.max(1, maxRounds), 8),
-        agentModels: agentModels ?? (
-          (process.env["ANTHROPIC_API_KEY"] || "").trim()
-            ? DEFAULT_AGENT_MODELS
-            : FALLBACK_AGENT_MODELS
-        ),
+        agentModels: agentModels ? { ...defaultAgentModels(), ...agentModels } : defaultAgentModels(),
         ...(fullContext ? { customContext: fullContext } : {}),
         ...(qualityThreshold !== undefined ? { qualityThreshold } : {}),
         ...(expertDomain ? { expertDomain } : {}),
@@ -392,30 +460,29 @@ app.post("/api/debate", (req, res) => {
       const routing = await routeInput(config.input);
       emitAndPersist({ type: "routing", data: routing } satisfies SSEEventPayload);
 
-      const finalOutput = await runRoundtable(config, routing, (event) => {
+      await runRoundtable(config, routing, (event) => {
+        if (event.type === "complete") {
+          run.status = "complete";
+          run.finalOutput = event.data.finalOutput;
+          run.finishedAt = new Date().toISOString();
+        }
         emitAndPersist(event);
       });
-
-      sessionResults.set(sessionId, { finalOutput });
-      run.status = "complete";
-      run.finalOutput = finalOutput;
-      run.finishedAt = new Date().toISOString();
-      saveRun(run);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Unknown error";
-      emitAndPersist({ type: "error", data: { message } } satisfies SSEEventPayload);
-      sessionResults.set(sessionId, { finalOutput: "", error: message });
+    } catch {
+      const message = "The debate could not finish. Try again shortly or open Run History for partial progress.";
+      const event: SSEEventPayload = { type: "error", data: { message } };
       run.status = "error";
       run.error = message;
+      run.finalOutput = "";
       run.finishedAt = new Date().toISOString();
+      run.events.push(event);
       saveRun(run);
+      emitter.emit("event", event, run.events.length);
     } finally {
       releaseSlot();
+      liveSessions.delete(sessionId);
       emitter.emit("done");
-      setTimeout(() => {
-        sessionEmitters.delete(sessionId);
-        sessionResults.delete(sessionId);
-      }, 120_000);
+      console.log(JSON.stringify({ event: "debate_finished", requestId, sessionId, status: run.status }));
     }
   })();
 
@@ -436,6 +503,7 @@ app.get("/api/debate/runs/:id", (req, res) => {
 
 // DELETE /api/debate/runs/:id — delete a persisted run
 app.delete("/api/debate/runs/:id", (req, res) => {
+  if (liveSessions.has(req.params.id)) return res.status(409).json({ error: "Wait for the debate to finish before deleting it" });
   const filePath = runFilePath(req.params.id);
   if (fs.existsSync(filePath)) {
     try {
@@ -512,70 +580,48 @@ app.get("/api/debate/runs/:id/export/changes", (req, res) => {
 // GET /api/debate/stream/:sessionId — SSE stream
 app.get("/api/debate/stream/:sessionId", (req, res) => {
   const { sessionId } = req.params;
-  const emitter = sessionEmitters.get(sessionId);
+  const live = liveSessions.get(sessionId);
+  const run = live?.run ?? loadRun(sessionId);
+  if (!run) return res.status(404).json({ error: "Session not found" });
 
-  // No live emitter in THIS process — either the run already finished, or the
-  // server process restarted mid-run (deploy, crash, Railway respin). Either
-  // way, the persisted run on disk is the source of truth: replay whatever
-  // happened, and resolve to a real terminal state instead of a bare 404 so a
-  // reconnecting client always gets a coherent answer.
-  if (!emitter) {
-    const result = sessionResults.get(sessionId);
-    const persisted = loadRun(sessionId);
+  const after = Number(req.get("Last-Event-ID") || req.query.after || 0);
+  if (!Number.isSafeInteger(after) || after < 0 || after > run.events.length) {
+    return res.status(400).json({ error: "Invalid debate event position" });
+  }
 
-    res.setHeader("Content-Type", "text/event-stream");
-    res.setHeader("Cache-Control", "no-cache");
-    res.setHeader("X-Accel-Buffering", "no");
+  res.set({
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache",
+    "X-Accel-Buffering": "no",
+  });
+  res.flushHeaders();
+  const send = (event: SSEEventPayload, position: number) => {
+    res.write(`id: ${position}\ndata: ${JSON.stringify(event)}\n\n`);
+  };
+  run.events.slice(after).forEach((event, index) => send(event, after + index + 1));
 
-    if (result) {
-      res.write(`data: ${JSON.stringify({ type: "complete", data: { finalOutput: result.finalOutput, totalRounds: 0 } })}\n\n`);
-      res.end();
-      return;
-    }
-
-    if (persisted) {
-      // Replay every event that was captured before the disconnect/restart
-      for (const ev of persisted.events) {
-        res.write(`data: ${JSON.stringify(ev)}\n\n`);
-      }
-      if (persisted.status === "complete") {
-        res.write(`data: ${JSON.stringify({ type: "complete", data: { finalOutput: persisted.finalOutput, totalRounds: 0 } })}\n\n`);
-      } else if (persisted.status === "error") {
-        res.write(`data: ${JSON.stringify({ type: "error", data: { message: persisted.error || "Run failed" } })}\n\n`);
-      } else {
-        // Was still "running" on disk with no live emitter — the process died
-        // mid-run. Surface the partial progress plus a clear, honest message
-        // rather than pretending it's still in flight.
-        res.write(`data: ${JSON.stringify({ type: "error", data: { message: "Server restarted before this run finished. Partial progress above is saved and exportable from Run History." } })}\n\n`);
-      }
-      res.end();
-      return;
-    }
-
-    res.status(404).json({ error: "Session not found" });
+  if (live) {
+    live.emitter.on("event", send);
+    const heartbeat = setInterval(() => res.write(": ping\n\n"), 15_000);
+    const finish = () => res.end();
+    live.emitter.once("done", finish);
+    res.once("close", () => {
+      clearInterval(heartbeat);
+      live.emitter.off("event", send);
+      live.emitter.off("done", finish);
+    });
     return;
   }
 
-  res.setHeader("Content-Type", "text/event-stream");
-  res.setHeader("Cache-Control", "no-cache");
-  res.setHeader("X-Accel-Buffering", "no");
-  res.flushHeaders();
-
-  const onEvent = (event: SSEEventPayload) => res.write(`data: ${JSON.stringify(event)}\n\n`);
-  const onDone  = () => { res.end(); cleanup(); };
-
-  // Heartbeat every 15s — keeps Railway/proxies from dropping idle SSE connections
-  const heartbeat = setInterval(() => res.write(": ping\n\n"), 15_000);
-
-  const cleanup = () => {
-    clearInterval(heartbeat);
-    emitter.off("event", onEvent);
-    emitter.off("done", onDone);
-  };
-
-  emitter.on("event", onEvent);
-  emitter.once("done", onDone);
-  req.on("close", cleanup);
+  // Older runs may have persisted status but no terminal event.
+  const last = run.events.at(-1);
+  if (last?.type !== "complete" && last?.type !== "error") {
+    const terminal: SSEEventPayload = run.status === "complete"
+      ? { type: "complete", data: { finalOutput: run.finalOutput, totalRounds: run.events.filter(ev => ev.type === "round_complete").length } }
+      : { type: "error", data: { message: run.error || "Server restarted before this debate finished. Partial progress is in Run History." } };
+    res.write(`data: ${JSON.stringify(terminal)}\n\n`);
+  }
+  res.end();
 });
 
 // Distinct Deepgram Aura-2 voice per agent role so the debate sounds like different speakers
@@ -636,13 +682,12 @@ app.post("/api/tts", async (req, res) => {
   }
 });
 
-// Fallback: serve React app
-app.get("*", (_req, res) => {
-  res.sendFile(path.join(__dirname, "dist", "index.html"));
-});
+app.use("/api", (_req, res) => { res.status(404).json({ error: "API route not found" }); });
+app.get("*", (_req, res) => { res.sendFile(path.join(DIST_DIR, "index.html")); });
 
-app.listen(PORT, () => {
-  console.log(`\n🚀 AI Think Tank running at http://localhost:${PORT}`);
-  console.log(`📡 Providers: ${getAvailableProviders().join(", ") || "none"}`);
-  console.log(`🔍 Web search: ${isTavilyEnabled() ? "enabled (Tavily)" : "disabled"}`);
+const server = app.listen(PORT);
+server.on("listening", () => {
+  listening = true;
+  console.log(JSON.stringify({ event: "server_started", instanceId }));
 });
+server.on("close", () => { listening = false; });

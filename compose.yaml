@@ -3,6 +3,11 @@ services:
     build: .
     image: think-tank:local
     init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m,uid=1000,gid=1000
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     env_file: .env
     environment:
