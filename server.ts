@@ -30,7 +30,7 @@ import {
 } from "./engine/index.js";
 import type { ThinkTankConfig, SSEEventPayload, AgentRole, Provider } from "./engine/index.js";
 import { authRouter, loadAuthConfig, requireAuth } from "./security/auth.js";
-import { effectiveModel, isFreeOnly } from "./engine/modelPolicy.js";
+import { effectiveModel, FREE_COUNCIL_MODELS, isFreeOnly } from "./engine/modelPolicy.js";
 import { configuredProviderModels } from "./engine/providers.js";
 import { ConcurrencyGate, SlidingWindowLimiter, clientIp, loadLimits, principalOrIp, rateLimit } from "./security/rateLimit.js";
 
@@ -240,6 +240,8 @@ app.get("/api/config", (_req, res) => {
     ttsEnabled: !isFreeOnly() && !!(process.env["DEEPGRAM_API_KEY"] || "").trim(),
     agentMeta: AGENT_META,
     freeOnly: isFreeOnly(),
+    adaptiveCouncil: true,
+    ...(isFreeOnly() ? { freeCouncilModels: FREE_COUNCIL_MODELS } : {}),
     defaultModels: defaultAgentModels(),
   });
 });
@@ -362,7 +364,7 @@ app.post("/api/debate", (req, res) => {
   const {
     input, maxRounds = 3, agentModels, customContext,
     qualityThreshold, expertDomain, repoUrl, repoToken,
-    enableSteelman, docId, mode,
+    enableSteelman, docId, mode, council,
   } = req.body as {
     input: string;
     maxRounds?: number;
@@ -373,11 +375,13 @@ app.post("/api/debate", (req, res) => {
     repoUrl?: string;
     repoToken?: string;
     enableSteelman?: boolean;
+    council?: "adaptive";
     docId?: string;
     mode?: "debate" | "article_polish";
   };
 
   if (typeof input !== "string" || !input.trim()) return res.status(400).json({ error: "Input is required" });
+  if (council !== undefined && council !== "adaptive") return res.status(400).json({ error: "Invalid council type" });
   if (!Number.isInteger(maxRounds)) return res.status(400).json({ error: "Rounds must be a whole number" });
 
   // Server-wide cap on simultaneous debates: each one fans out to several paid LLM calls.
@@ -449,6 +453,7 @@ app.post("/api/debate", (req, res) => {
 
       const config: ThinkTankConfig = {
         input: input.trim(),
+        ...(council === "adaptive" ? { council } : {}),
         maxRounds: Math.min(Math.max(1, maxRounds), 8),
         agentModels: agentModels ? { ...defaultAgentModels(), ...agentModels } : defaultAgentModels(),
         ...(fullContext ? { customContext: fullContext } : {}),
@@ -457,7 +462,7 @@ app.post("/api/debate", (req, res) => {
         ...(enableSteelman !== undefined ? { enableSteelman } : {}),
       };
 
-      const routing = await routeInput(config.input);
+      const routing = await routeInput(config.input, council === "adaptive", config.expertDomain);
       emitAndPersist({ type: "routing", data: routing } satisfies SSEEventPayload);
 
       await runRoundtable(config, routing, (event) => {

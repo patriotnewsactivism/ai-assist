@@ -74,7 +74,7 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
   const [customContext, setCustomCtx]   = useState("");
   const [expertDomain, setExpertDomain] = useState("");
   const [showAdvanced, setShowAdv]      = useState(false);
-  const [activePack, setActivePack]     = useState<ModelPack>("mixed");
+  const [activePack, setActivePack]     = useState<ModelPack | null>(null);
   const [agentModels, setAgentModels]   = useState<Record<AgentRole, { provider: Provider; modelId: string }>>(DEFAULT_MODELS);
 
   // Repository import state
@@ -97,15 +97,15 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
 
   const available = serverConfig?.availableProviders ?? ["gemini"];
   const freeOnly = serverConfig?.freeOnly === true;
+  const adaptive = serverConfig?.adaptiveCouncil === true;
   const effectiveModels = freeOnly ? serverConfig.defaultModels : agentModels;
 
-  // Re-apply the active pack whenever real provider availability arrives/changes,
-  // so the panel always reflects what's actually live instead of stale hardcoded defaults.
+  // Start with the models configured by the server.
   useEffect(() => {
     if (serverConfig) {
-      setAgentModels(PACKS[activePack].models(serverConfig.availableProviders));
+      setAgentModels(serverConfig.defaultModels);
+      setActivePack(null);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serverConfig]);
 
   const applyPack = (pack: ModelPack) => {
@@ -224,6 +224,7 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
       expertDomain,
       agentModels: effectiveModels,
       enableSteelman,
+      ...(adaptive ? { council: "adaptive" as const } : {}),
       ...(docId ? { docId } : {}),
       ...(repoUrl.trim() ? { repoUrl: repoUrl.trim(), ...(repoToken.trim() ? { repoToken: repoToken.trim() } : {}) } : {}),
     });
@@ -239,14 +240,14 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
           <span className="hero-eyebrow"><span className="hero-eyebrow-dot" /> A WORKSPACE FOR BETTER THINKING</span>
           <h1 className="hero-title" id="hero-heading">Think further.<br /><span>Decide better.</span></h1>
           <p className="hero-sub">
-            Give Think Tank a question, draft, or codebase. Its agents challenge the first answer, test the reasoning, and build a stronger result you can review.
+            Give Think Tank a question, draft, or codebase. A council of specialists weighs the evidence, challenges each other’s reasoning, and explains where they agree or disagree.
           </p>
           <a className="hero-cta" href="#task-input" onClick={(event) => { event.preventDefault(); document.getElementById("task-input")?.focus(); }}>Start a new session <span aria-hidden="true">↗</span></a>
         </div>
         <div className="hero-process" aria-label="How Think Tank works">
           <div className="hero-process-head"><span>THE THINK TANK METHOD</span><span className="process-live"><span /> LIVE ROUNDS</span></div>
-          <div className="process-step"><span className="process-number">01</span><div><strong>Explore</strong><p>Gather context and develop an answer.</p></div></div>
-          <div className="process-step"><span className="process-number">02</span><div><strong>Challenge</strong><p>Find weak points and make the strongest countercase.</p></div></div>
+          <div className="process-step"><span className="process-number">01</span><div><strong>Explore</strong><p>Assemble specialists for the question and gather evidence.</p></div></div>
+          <div className="process-step"><span className="process-number">02</span><div><strong>Challenge</strong><p>Put competing recommendations and their evidence to the test.</p></div></div>
           <div className="process-step"><span className="process-number">03</span><div><strong>Refine</strong><p>Deliver a clearer answer with the full debate attached.</p></div></div>
         </div>
       </section>
@@ -295,7 +296,8 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
                 position: "relative", width: 44, height: 24, borderRadius: 12, border: "none", cursor: "pointer",
                 background: enableSteelman ? "var(--blue)" : "#bac7d2", transition: "background 0.2s", flexShrink: 0,
               }}
-              aria-label="Toggle Steelman agent"
+              aria-label="Include the Steelman"
+              aria-pressed={enableSteelman}
             >
               <span style={{
                 position: "absolute", top: 3, left: enableSteelman ? 23 : 3,
@@ -582,10 +584,14 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
           </div>
 
           {/* Advanced toggle */}
-          {freeOnly && <p className="control-hint">Free-only deployment: all agents use {serverConfig.defaultModels.researcher.modelId}. Model selection is locked.</p>}
+          {adaptive && <p className="control-hint">Each session seats three task-specific specialists. You’ll see the roster when the debate starts.</p>}
+          {freeOnly && <p className="control-hint">Free-only deployment. {serverConfig.freeCouncilModels?.length
+            ? `The council uses ${serverConfig.freeCouncilModels.length} allowed OpenRouter models. Each turn shows the model that answered.`
+            : `All agents use ${serverConfig.defaultModels.researcher.modelId}. Model selection is locked.`}</p>}
           <button
             type="button"
             className={`advanced-toggle ${showAdvanced ? "open" : ""}`}
+            aria-expanded={showAdvanced}
             onClick={() => setShowAdv(!showAdvanced)}
           >
             <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
@@ -598,7 +604,7 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
           {showAdvanced && (
             <div className="advanced-panel">
               {/* Model packs */}
-              {!freeOnly && <div>
+              {!freeOnly && available.includes("openrouter") && <div>
                 <div className="control-label" style={{ marginBottom: 10 }}>Model packs</div>
                 <div className="preset-packs">
                   {(Object.entries(PACKS) as [ModelPack, typeof PACKS[ModelPack]][]).map(([key, pack]) => (
@@ -616,7 +622,7 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
               </div>}
 
               {/* Per-agent config */}
-              <div>
+              {(!freeOnly || !adaptive) && <div>
                 <div className="control-label" style={{ marginBottom: 10 }}>Per-agent models</div>
                 <div className="agent-config-grid">
                   {agentMeta && ROLE_ORDER.map((role) => {
@@ -652,7 +658,7 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
                     );
                   })}
                 </div>
-              </div>
+              </div>}
 
               {/* Domain expert pin */}
               <div>

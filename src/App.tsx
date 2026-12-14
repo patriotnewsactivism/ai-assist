@@ -8,6 +8,7 @@ import "./light-theme.css";
 import type {
   AgentRole,
   AgentTurn,
+  CouncilMember,
   Provider,
   RouterOutput,
   RoundResult,
@@ -18,6 +19,7 @@ import type {
 } from "./types";
 
 export interface ThinkingAgent {
+  memberId?: string;
   role: AgentRole;
   name: string;
   emoji: string;
@@ -28,6 +30,8 @@ export interface AppState {
   status: "idle" | "running" | "complete" | "error";
   sessionId?: string | undefined;
   routing: RouterOutput | null;
+  council?: CouncilMember[];
+  assemblingCouncil?: boolean;
   rounds: RoundResult[];
   turns: AgentTurn[];
   sandboxResults: SandboxResultEvent[];
@@ -47,6 +51,7 @@ export interface SessionConfig {
   expertDomain: string;
   agentModels: Record<AgentRole, { provider: Provider; modelId: string }>;
   enableSteelman?: boolean;
+  council?: "adaptive";
   repoUrl?: string;
   repoToken?: string;
   docId?: string;
@@ -197,6 +202,8 @@ export default function App() {
           switch (event.type) {
             case "routing":
               return { ...current, routing: event.data };
+            case "council":
+              return { ...current, council: event.data.members, assemblingCouncil: false };
             case "agent_thinking":
               return { ...current, thinking: event.data };
             case "agent_complete":
@@ -237,7 +244,7 @@ export default function App() {
     stopStreamRef.current = null;
     stopVoice();
     setResumableSession(null);
-    setState({ ...EMPTY_STATE, status: "running", enableSteelman: cfg.enableSteelman ?? true, ...(cfg.repoUrl ? { repoUrl: cfg.repoUrl } : {}) });
+    setState({ ...EMPTY_STATE, status: "running", assemblingCouncil: cfg.council === "adaptive", enableSteelman: cfg.enableSteelman ?? true, ...(cfg.repoUrl ? { repoUrl: cfg.repoUrl } : {}) });
 
     let sessionId: string;
     try {
@@ -252,6 +259,7 @@ export default function App() {
           qualityThreshold: cfg.qualityThreshold,
           expertDomain: cfg.expertDomain || undefined,
           enableSteelman: cfg.enableSteelman,
+          council: cfg.council,
           repoUrl: cfg.repoUrl || undefined,
           repoToken: cfg.repoToken || undefined,
           docId: cfg.docId || undefined,

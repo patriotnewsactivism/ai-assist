@@ -292,6 +292,12 @@ export default function FinalResult({ state, onReset }: Props) {
         ))}
       </div>
 
+      {state.council && (
+        <p className="council-result">
+          <strong>Council specialists</strong> {state.council.filter(member => member.role === "expert").map(member => member.name).join(" · ")}
+        </p>
+      )}
+
       {/* Output tab */}
       {tab === "output" && (
         <div className="output-section" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -319,9 +325,21 @@ export default function FinalResult({ state, onReset }: Props) {
                 </span>
               </div>
               {round.agents.filter((a) => a.role !== "judge").map((turn) => (
-                <AgentCard key={`${round.round}-${turn.role}`} turn={turn} />
+                <AgentCard key={`${round.round}-${turn.memberId ?? turn.role}`} turn={turn} />
               ))}
               <JudgeCard verdict={round.verdict} round={round.round} />
+              {state.council && round.memory?.consensusPoints.length > 0 && (
+                <section className="council-summary">
+                  <h3>Where the council agreed</h3>
+                  <ul>{round.memory.consensusPoints.map((point, index) => <li key={index}>{point}</li>)}</ul>
+                </section>
+              )}
+              {state.council && round.memory?.contestedPoints.length > 0 && (
+                <section className="council-summary">
+                  <h3>What remained contested</h3>
+                  <ul>{round.memory.contestedPoints.map((point, index) => <li key={index}>{point}</li>)}</ul>
+                </section>
+              )}
             </div>
           ))}
         </div>
