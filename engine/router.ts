@@ -45,9 +45,9 @@ function regexClassify(userInput: string): RouterOutput {
 // All are free OpenRouter reasoning models (Sept 2026 catalog, available free tier).
 // Ordered by latency (fastest first) for responsive routing.
 const ROUTER_CANDIDATES: Array<{ provider: Provider; modelId: string }> = [
-  { provider: "openrouter", modelId: "nex-agi/nex-n2.5-mini:free" },
-  { provider: "openrouter", modelId: "inclusionai/ling-3.0-flash-vl:free" },
-  { provider: "openrouter", modelId: "thinkingmachines/inkling-small:free" },
+  { provider: "openrouter", modelId: "nvidia/nemotron-3.5-lightning:free" },
+  { provider: "openrouter", modelId: "liquid/lfm-3-1.7b:free" },
+  { provider: "openrouter", modelId: "meta/muse-ember-1.1:free" },
 ];
 function parseRouterResponse(content: string, userInput: string, adaptive: boolean): RouterOutput {
   const jsonMatch = content.match(/\{[\s\S]*\}/);

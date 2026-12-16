@@ -62,9 +62,15 @@ test("OpenRouter-only production server starts and keeps API authentication", as
     assert.deepEqual(body.availableProviders, ["openrouter"]);
     assert.equal(body.freeOnly, true);
     assert.equal(Object.keys(body.defaultModels).length, 6);
-    for (const model of Object.values(body.defaultModels) as Array<{ provider: string; modelId: string }>) {
-      assert.deepEqual(model, { provider: "openrouter", modelId: "nvidia/nemotron-3.5-super-vl:free" });
+    // Diverse free hierarchy: Judge/Synthesizer via Kilo, other agents on distinct OpenRouter free models.
+    assert.deepEqual(body.defaultModels.judge, { provider: "kilo", modelId: "nvidia/nemotron-3-ultra-550b-a55b:free" });
+    assert.deepEqual(body.defaultModels.synthesizer, { provider: "kilo", modelId: "meta/muse-ember-1.1:free" });
+    for (const role of ["researcher", "steelman", "adversary", "expert"]) {
+      assert.equal(body.defaultModels[role].provider, "openrouter");
+      assert.ok(body.defaultModels[role].modelId.endsWith(":free"));
     }
+    const modelIds = Object.values(body.defaultModels).map((model: any) => model.modelId);
+    assert.equal(new Set(modelIds).size, 6, "each agent runs a different free model");
   } finally { await server.cleanup(); }
 });
 

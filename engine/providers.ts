@@ -1,6 +1,6 @@
 import OpenAI from "openai";
 import type { Provider } from "./types.js";
-import { FREE_COUNCIL_MODELS, FREE_MODEL_ID, isFreeOnly } from "./modelPolicy.js";
+import { FREE_COUNCIL_MODELS, FREE_MODEL_ID, isFreeOnly, isFreeOpenRouterModel, isFreeKiloModel } from "./modelPolicy.js";
 
 interface Message {
   role: "system" | "user" | "assistant";
@@ -24,11 +24,12 @@ const MODEL_ALIASES: Record<string, string> = {
 };
 
 function resolveModelId(provider: Provider, modelId: string, council: boolean): string {
-  if (isFreeOnly()) {
-    if (provider !== "openrouter") throw new Error("THINKTANK_FREE_ONLY forbids non-OpenRouter inference");
-    return (council && FREE_COUNCIL_MODELS.find(id => id === modelId)) || FREE_MODEL_ID;
-  }
   const resolved = MODEL_ALIASES[`${provider}:${modelId}`] ?? modelId;
+  if (isFreeOnly()) {
+    if (provider === "openrouter") return isFreeOpenRouterModel(resolved) ? resolved : FREE_MODEL_ID;
+    if (provider === "kilo") return isFreeKiloModel(resolved) ? resolved : "kilo-auto/free";
+    throw new Error("THINKTANK_FREE_ONLY forbids paid inference");
+  }
   if (resolved !== modelId) {
     console.warn(`[Provider] Remapped ${provider}/${modelId} -> ${provider}/${resolved}`);
   }
@@ -41,6 +42,12 @@ const MAX_TOKENS: Record<string, number> = {
   "thinkingmachines/inkling:free": 16384,
   "nvidia/nemotron-3-ultra-550b-a55b:free": 16384,
   "nvidia/nemotron-3.5-lightning:free": 16384,
+  "meta/muse-ember-1.1:free": 16384,
+  "recursive/flint-v1.1:free": 16384,
+  "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free": 16384,
+  "nvidia/nemotron-3.5-super-vl:free": 16384,
+  "z-ai/glm-5.3:free": 16384,
+  "liquid/lfm-3-1.7b:free": 8192,
   "nex-agi/nex-n2.5-pro:free": 8192,
   "nex-agi/nex-n2.5-mini:free": 8192,
   "inclusionai/ling-3.0-flash-vl:free": 8192,
@@ -102,6 +109,7 @@ function buildOpenAIClient(provider: Provider): OpenAI {
       },
     });
   }
+  if (provider === "kilo") return new OpenAI({ ...common, baseURL: "https://kilo.ai/api/openrouter/v1", apiKey: (process.env["KILOCODE_API_KEY"] || process.env["KILO_API_KEY"] || "").trim() });
   if (provider === "cohere") return new OpenAI({ ...common, baseURL: "https://api.cohere.ai/compatibility/v1", apiKey: (process.env["COHERE_API_KEY"] || "").trim() });
   return new OpenAI({ ...common, apiKey: (process.env["OPENAI_API_KEY"] || "").trim() });
 }
@@ -267,7 +275,12 @@ export async function callModel(
 }
 
 export function getAvailableProviders(): Provider[] {
-  if (isFreeOnly()) return (process.env["OPENROUTER_API_KEY"] || "").trim() ? ["openrouter"] : [];
+  if (isFreeOnly()) {
+    const free: Provider[] = [];
+    if ((process.env["OPENROUTER_API_KEY"] || "").trim()) free.push("openrouter");
+    if ((process.env["KILOCODE_API_KEY"] || process.env["KILO_API_KEY"] || "").trim()) free.push("kilo");
+    return free;
+  }
   const available: Provider[] = [];
   if ((process.env["GEMINI_API_KEY"] || "").trim()) available.push("gemini");
   if ((process.env["DEEPSEEK_API_KEY"] || "").trim()) available.push("deepseek");
@@ -275,6 +288,7 @@ export function getAvailableProviders(): Provider[] {
   if ((process.env["OPENAI_API_KEY"] || "").trim()) available.push("openai");
   if ((process.env["OPENROUTER_API_KEY"] || "").trim()) available.push("openrouter");
   if ((process.env["COHERE_API_KEY"] || "").trim()) available.push("cohere");
+  if ((process.env["KILOCODE_API_KEY"] || process.env["KILO_API_KEY"] || "").trim()) available.push("kilo");
   return available;
 }
 
@@ -285,6 +299,7 @@ const DEFAULT_PROVIDER_MODEL: Record<Provider, string> = {
   groq: "openai/gpt-oss-120b",
   deepseek: "deepseek-chat",
   cohere: "command-a-plus-05-2026",
+  kilo: "kilo-auto/free",
 };
 
 export function configuredProviderModels(): Array<{ provider: Provider; modelId: string }> {

@@ -10,7 +10,17 @@ export const FREE_COUNCIL_MODELS = [
 export function isFreeOnly(): boolean {
   return process.env["THINKTANK_FREE_ONLY"] === "true";
 }
-
+export function isFreeOpenRouterModel(modelId: string): boolean {
+  return modelId === "openrouter/free" || modelId.endsWith(":free");
+}
+export function isFreeKiloModel(modelId: string): boolean {
+  return modelId === "kilo-auto/free" || modelId.endsWith(":free");
+}
+// Free-only guard (Dec 15 2026): diverse free models allowed per agent;
+// anything paid or non-OpenRouter is pinned to the free default. No paid inference.
 export function effectiveModel(model: { provider: Provider; modelId: string }): { provider: Provider; modelId: string } {
-  return isFreeOnly() ? { provider: "openrouter", modelId: FREE_MODEL_ID } : model;
+  if (!isFreeOnly()) return model;
+  if (model.provider === "openrouter" && isFreeOpenRouterModel(model.modelId)) return model;
+  if (model.provider === "kilo" && isFreeKiloModel(model.modelId)) return model;
+  return { provider: "openrouter", modelId: FREE_MODEL_ID };
 }

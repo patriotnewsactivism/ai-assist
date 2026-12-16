@@ -9,12 +9,12 @@ interface Props {
 }
 
 const DEFAULT_MODELS: Record<AgentRole, { provider: Provider; modelId: string }> = {
-  researcher:  { provider: "openrouter", modelId: "thinkingmachines/inkling-small:free" },
-  steelman:    { provider: "openrouter", modelId: "nvidia/nemotron-3-ultra-550b-a55b:free" },
-  adversary:   { provider: "openrouter", modelId: "nex-agi/nex-n2.5-pro:free" },
-  expert:      { provider: "openrouter", modelId: "nvidia/nemotron-3.5-lightning:free" },
-  synthesizer: { provider: "openrouter", modelId: "inclusionai/ling-3.0-flash-vl:free" },
-  judge:       { provider: "openrouter", modelId: "thinkingmachines/inkling:free" },
+  researcher:  { provider: "openrouter", modelId: "nvidia/nemotron-3.5-lightning:free" },
+  steelman:    { provider: "openrouter", modelId: "nvidia/nemotron-3.5-super-vl:free" },
+  adversary:   { provider: "openrouter", modelId: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free" },
+  expert:      { provider: "openrouter", modelId: "recursive/flint-v1.1:free" },
+  synthesizer: { provider: "kilo", modelId: "meta/muse-ember-1.1:free" },
+  judge:       { provider: "kilo", modelId: "nvidia/nemotron-3-ultra-550b-a55b:free" },
 };
 
 const PRESETS = [
@@ -29,38 +29,38 @@ type ModelPack = "fast" | "deep" | "mixed";
 const PACKS: Record<ModelPack, { label: string; desc: string; models: (avail: Provider[]) => Record<AgentRole, { provider: Provider; modelId: string }> }> = {
   fast: {
     label: "⚡ Fast",
-    desc: "OpenRouter Free: Nex-N2.5-Mini/Pro + Ling Flash — fastest free reasoning models",
+    desc: "OpenRouter Free: Lightning + LFM + Ember — fastest free models",
     models: () => ({
-      researcher:  { provider: "openrouter", modelId: "nex-agi/nex-n2.5-mini:free" },
-      steelman:    { provider: "openrouter", modelId: "inclusionai/ling-3.0-flash-vl:free" },
-      adversary:   { provider: "openrouter", modelId: "nex-agi/nex-n2.5-mini:free" },
+      researcher:  { provider: "openrouter", modelId: "liquid/lfm-3-1.7b:free" },
+      steelman:    { provider: "openrouter", modelId: "meta/muse-ember-1.1:free" },
+      adversary:   { provider: "openrouter", modelId: "liquid/lfm-3-1.7b:free" },
       expert:      { provider: "openrouter", modelId: "nvidia/nemotron-3.5-lightning:free" },
-      synthesizer: { provider: "openrouter", modelId: "inclusionai/ling-3.0-flash-vl:free" },
-      judge:       { provider: "openrouter", modelId: "nex-agi/nex-n2.5-pro:free" },
+      synthesizer: { provider: "openrouter", modelId: "meta/muse-ember-1.1:free" },
+      judge:       { provider: "openrouter", modelId: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free" },
     }),
   },
   deep: {
     label: "🧠 Deep",
-    desc: "OpenRouter Free: Inkling + Nemotron Ultra + Nex-Pro — strongest free reasoning models",
+    desc: "OpenRouter Free: Nemotron Ultra + Ember + Flint — strongest free models",
     models: () => ({
-      researcher:  { provider: "openrouter", modelId: "thinkingmachines/inkling-small:free" },
+      researcher:  { provider: "openrouter", modelId: "nvidia/nemotron-3.5-lightning:free" },
       steelman:    { provider: "openrouter", modelId: "nvidia/nemotron-3-ultra-550b-a55b:free" },
-      adversary:   { provider: "openrouter", modelId: "nex-agi/nex-n2.5-pro:free" },
+      adversary:   { provider: "openrouter", modelId: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free" },
       expert:      { provider: "openrouter", modelId: "nvidia/nemotron-3.5-lightning:free" },
-      synthesizer: { provider: "openrouter", modelId: "inclusionai/ling-3.0-flash-vl:free" },
-      judge:       { provider: "openrouter", modelId: "thinkingmachines/inkling:free" },
+      synthesizer: { provider: "openrouter", modelId: "meta/muse-ember-1.1:free" },
+      judge:       { provider: "openrouter", modelId: "nvidia/nemotron-3-ultra-550b-a55b:free" },
     }),
   },
   mixed: {
     label: "🌐 Multi-Model",
-    desc: "OpenRouter Free: Six distinct free reasoning models — maximum diversity",
+    desc: "OpenRouter Free: Nemotron/Ember/Flint families — maximum diversity",
     models: () => ({
-      researcher:  { provider: "openrouter", modelId: "thinkingmachines/inkling-small:free" },
+      researcher:  { provider: "openrouter", modelId: "nvidia/nemotron-3.5-lightning:free" },
       steelman:    { provider: "openrouter", modelId: "nvidia/nemotron-3-ultra-550b-a55b:free" },
-      adversary:   { provider: "openrouter", modelId: "nex-agi/nex-n2.5-pro:free" },
+      adversary:   { provider: "openrouter", modelId: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free" },
       expert:      { provider: "openrouter", modelId: "nvidia/nemotron-3.5-lightning:free" },
-      synthesizer: { provider: "openrouter", modelId: "inclusionai/ling-3.0-flash-vl:free" },
-      judge:       { provider: "openrouter", modelId: "thinkingmachines/inkling:free" },
+      synthesizer: { provider: "openrouter", modelId: "meta/muse-ember-1.1:free" },
+      judge:       { provider: "openrouter", modelId: "nvidia/nemotron-3-ultra-550b-a55b:free" },
     }),
   },
 };
@@ -98,7 +98,7 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
   const available = serverConfig?.availableProviders ?? ["gemini"];
   const freeOnly = serverConfig?.freeOnly === true;
   const adaptive = serverConfig?.adaptiveCouncil === true;
-  const effectiveModels = freeOnly ? serverConfig.defaultModels : agentModels;
+  const effectiveModels = agentModels;
 
   // Start with the models configured by the server.
   useEffect(() => {
@@ -584,10 +584,8 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
           </div>
 
           {/* Advanced toggle */}
-          {adaptive && <p className="control-hint">Each session seats three task-specific specialists. You’ll see the roster when the debate starts.</p>}
-          {freeOnly && <p className="control-hint">Free-only deployment. {serverConfig.freeCouncilModels?.length
-            ? `The council uses ${serverConfig.freeCouncilModels.length} allowed OpenRouter models. Each turn shows the model that answered.`
-            : `All agents use ${serverConfig.defaultModels.researcher.modelId}. Model selection is locked.`}</p>}
+          {adaptive && <p className="control-hint">Each session seats three task-specific specialists. You will see the roster when the debate starts.</p>}
+          {freeOnly && <p className="control-hint">Free-only deployment: OpenRouter + Kilo Code free models, different model per agent. Pick any free model below; paid models are blocked server-side.</p>}
           <button
             type="button"
             className={`advanced-toggle ${showAdvanced ? "open" : ""}`}
@@ -622,7 +620,7 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
               </div>}
 
               {/* Per-agent config */}
-              {(!freeOnly || !adaptive) && <div>
+              {<div>
                 <div className="control-label" style={{ marginBottom: 10 }}>Per-agent models</div>
                 <div className="agent-config-grid">
                   {agentMeta && ROLE_ORDER.map((role) => {
@@ -639,18 +637,16 @@ export default function ThinkTankInput({ serverConfig, onStart }: Props) {
                         <select
                           className="agent-cfg-select"
                           value={current.provider}
-                          disabled={freeOnly}
-                          onChange={(e) => handleAgentModel(role, "provider", e.target.value)}
+                                                    onChange={(e) => handleAgentModel(role, "provider", e.target.value)}
                         >
                           {available.map((p) => <option key={p} value={p}>{p}</option>)}
                         </select>
                         <select
                           className="agent-cfg-select"
                           value={current.modelId}
-                          disabled={freeOnly}
-                          onChange={(e) => handleAgentModel(role, "modelId", e.target.value)}
+                                                    onChange={(e) => handleAgentModel(role, "modelId", e.target.value)}
                         >
-                          {(freeOnly ? [{ modelId: current.modelId, label: current.modelId }] : PROVIDER_MODELS[current.provider])?.map((m) => (
+                          {PROVIDER_MODELS[current.provider]?.map((m) => (
                             <option key={m.modelId} value={m.modelId}>{m.label}</option>
                           ))}
                         </select>
