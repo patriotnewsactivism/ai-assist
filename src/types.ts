@@ -1,4 +1,4 @@
-export type Provider = "deepseek" | "openai" | "anthropic" | "gemini" | "groq" | "openrouter" | "cohere";
+export type Provider = "kilo" | "deepseek" | "openai" | "anthropic" | "gemini" | "groq" | "openrouter" | "cohere";
 export type Mode = "RESEARCH_MODE" | "DATA_MODE" | "CODE_MODE";
 export type AgentRole = "researcher" | "steelman" | "adversary" | "expert" | "synthesizer" | "judge";
 
@@ -124,15 +124,22 @@ export const ROLE_ORDER: AgentRole[] = ["researcher", "steelman", "adversary", "
 // Legacy IDs remain temporarily so old saved/default selections render correctly;
 // the server auto-remaps them to the current live endpoint before calling the provider.
 export const PROVIDER_MODELS: Record<Provider, { modelId: string; label: string }[]> = {
+  kilo: [
+    { modelId: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "Kilo: Nemotron 3 Ultra 550B (free)" },
+    { modelId: "meta/muse-ember-1.1:free", label: "Kilo: Muse Ember 1.1 Meta family (free)" },
+    { modelId: "kilo-auto/free", label: "Kilo Auto Free router (free)" },
+    { modelId: "recursive/flint-v1.1:free", label: "Kilo: Flint v1.1 Recursive family (free)" },
+    { modelId: "nvidia/nemotron-3.5-lightning:free", label: "Kilo: Nemotron 3.5 Lightning fast (free)" },
+  ],
   openrouter: [
-    { modelId: "thinkingmachines/inkling-small:free",           label: "Inkling Small: Advanced Reasoning (1.0M ctx, free)" },
-    { modelId: "thinkingmachines/inkling:free",                 label: "Inkling: Advanced Reasoning (1.0M ctx, free)" },
-    { modelId: "nvidia/nemotron-3-ultra-550b-a55b:free",        label: "Nemotron 3 Ultra: Expert Knowledge (1.0M ctx, free)" },
-    { modelId: "nvidia/nemotron-3.5-lightning:free",            label: "Nemotron 3.5 Lightning: Fast Reasoning (1.0M ctx, free)" },
-    { modelId: "nex-agi/nex-n2.5-pro:free",                     label: "Nex-N2.5 Pro: Agentic Reasoning (262K ctx, free)" },
-    { modelId: "nex-agi/nex-n2.5-mini:free",                    label: "Nex-N2.5 Mini: Lightweight Reasoning (262K ctx, free)" },
-    { modelId: "inclusionai/ling-3.0-flash-vl:free",            label: "Ling 3.0 Flash VL: Multimodal (262K ctx, free)" },
-    { modelId: "nvidia/nemotron-3-super-120b-a12b:free",        label: "Auto-upgrade: Ling 3.0 Flash VL Reasoning" },
+    { modelId: "nvidia/nemotron-3-ultra-550b-a55b:free",        label: "Nemotron 3 Ultra 550B: strongest free (1.0M ctx)" },
+    { modelId: "meta/muse-ember-1.1:free",                      label: "Muse Ember 1.1: Meta family (1.0M ctx, free)" },
+    { modelId: "recursive/flint-v1.1:free",                     label: "Flint v1.1: Recursive family (262K ctx, free)" },
+    { modelId: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", label: "Nemotron Nano Omni Reasoning (256K ctx, free)" },
+    { modelId: "nvidia/nemotron-3.5-super-vl:free",            label: "Nemotron 3.5 Super VL (1.0M ctx, free)" },
+    { modelId: "nvidia/nemotron-3.5-lightning:free",           label: "Nemotron 3.5 Lightning: fast (1.0M ctx, free)" },
+    { modelId: "z-ai/glm-5.3:free",                            label: "GLM 5.3: Z-AI family (1.0M ctx, free, rate-limited)" },
+    { modelId: "liquid/lfm-3-1.7b:free",                       label: "LFM 3 1.7B: Liquid family, tiny/fast (free)" },
   ],
   deepseek: [
     { modelId: "deepseek-chat", label: "DeepSeek Chat" },
